@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import '@/classic-communications.css'
 import {
   Plus,
   Send as SendIcon,
@@ -16,6 +17,7 @@ import {
   FolderInput,
   Pencil,
   SlidersHorizontal,
+  ChevronDown,
 } from 'lucide-react'
 import { useStore } from '@/store'
 import { useInboxScopeKeys, useRecipientSources } from '@/lib/userScope'
@@ -26,8 +28,8 @@ import { RecipientPicker } from '@/components/RecipientPicker'
 import type { PickerGroup } from '@/components/RecipientPicker'
 import {
   Badge,
+  Avatar,
   Button,
-  Card,
   Field,
   Input,
   Select,
@@ -35,7 +37,6 @@ import {
   EmptyState,
   Modal,
   Sheet,
-  Row,
   cx,
 } from '@/ui/primitives'
 import type { ActorRef, ActiveAccount, AttachmentMeta, Draft, Label, Message } from '@/types'
@@ -329,47 +330,47 @@ export function Messages() {
             : labelName(folder.slice('label:'.length))
 
   return (
-    <div className="p-4 pb-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-800">{t('messages')}</h1>
-        <Button size="sm" onClick={() => startCompose('new')}>
+    <div className="classic-communications classic-mail-page">
+      <header className="classic-communication-heading">
+        <div><h1>{t('messages')}</h1><p>{inboxUnread ? L(isRtl, `${inboxUnread} unread in your inbox`, `${inboxUnread} رسائل غير مقروءة في الوارد`) : L(isRtl, 'No unread messages', 'لا توجد رسائل غير مقروءة')}</p></div>
+        <Button onClick={() => startCompose('new')}>
           <Plus size={16} /> {t('newMessage')}
         </Button>
-      </div>
+      </header>
 
-      <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
+      <div className="classic-mail-shell">
         {/* ── Classification bar ─────────────────────────────────────────────── */}
-        <nav className="flex gap-2 overflow-x-auto thin-scroll pb-1 lg:w-44 lg:shrink-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+        <aside className="classic-mail-sidebar">
+        <nav aria-label={L(isRtl, 'Message folders', 'مجلدات الرسائل')} className="classic-mail-folders">
           {folderDefs.map((f) => (
             <FolderButton
               key={f.key}
               icon={f.icon}
               label={f.label}
               badge={f.badge}
+              unread={f.key === 'inbox'}
               active={folder === f.key}
               onClick={() => setFolder(f.key)}
             />
           ))}
+        </nav>
 
-          <div className="hidden h-px bg-slate-100 lg:my-1 lg:block" />
-
-          {/* Labels header + new */}
-          <div className="hidden items-center justify-between px-2 pt-1 lg:flex">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('labels')}</span>
+          <details className="classic-mail-labels">
+          <summary><Tag size={14} /><span>{t('labels')}</span><small>{myLabels.length}</small><ChevronDown size={14} /></summary>
+          <div className="classic-mail-label-list">
             <button
               type="button"
               onClick={() => setLabelModal({ mode: 'create' })}
-              className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-gate-600"
+              className="classic-mail-new-label"
               aria-label={t('newLabel')}
             >
-              <Plus size={14} />
+              <Plus size={14} />{t('newLabel')}
             </button>
-          </div>
 
           {labelTree.map(({ label, depth }) => {
             const key: Folder = `label:${label.id}`
             return (
-              <div key={label.id} className="group/label flex shrink-0 items-center lg:w-full">
+              <div key={label.id} className="classic-mail-label-row">
                 <FolderButton
                   icon={Tag}
                   label={label.name}
@@ -377,7 +378,7 @@ export function Messages() {
                   active={folder === key}
                   onClick={() => setFolder(key)}
                 />
-                <div className="ms-1 hidden items-center lg:group-hover/label:flex">
+                <div className="classic-mail-label-actions">
                   <button
                     type="button"
                     onClick={() => setLabelModal({ mode: 'rename', label })}
@@ -402,27 +403,23 @@ export function Messages() {
             )
           })}
 
-          {/* Mobile new-label chip */}
-          <button
-            type="button"
-            onClick={() => setLabelModal({ mode: 'create' })}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl border border-dashed border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-50 lg:hidden"
-          >
-            <Plus size={14} /> {t('newLabel')}
-          </button>
-        </nav>
+          </div>
+          </details>
+        </aside>
 
         {/* ── Main column ────────────────────────────────────────────────────── */}
-        <div className="min-w-0 flex-1 space-y-4">
+        <div className="classic-mail-main">
+          <div className="classic-mail-section-heading"><h2>{folderTitle}</h2><span>{folder === 'drafts' ? myDrafts.length : visibleThreads.length}</span></div>
           {/* Search */}
-          <div className="space-y-2">
-            <div className="flex gap-2">
+          <div className="classic-mail-search">
+            <div className="classic-mail-search-row">
               <div className="relative flex-1">
                 <Search size={16} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t('searchSubject')}
+                  aria-label={t('searchSubject')}
                   className="ps-9"
                 />
               </div>
@@ -430,13 +427,16 @@ export function Messages() {
                 size="sm"
                 variant={showAdvanced ? 'secondary' : 'subtle'}
                 onClick={() => setShowAdvanced((v) => !v)}
+                aria-expanded={showAdvanced}
+                aria-controls="classic-mail-advanced-search"
+                className="classic-mail-filter"
               >
                 <SlidersHorizontal size={15} /> {t('advancedSearch')}
               </Button>
             </div>
 
             {showAdvanced && (
-              <Card className="space-y-3 p-3">
+              <div id="classic-mail-advanced-search" className="glass-card space-y-3 p-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label={t('searchFrom')}>
                     <Input value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
@@ -466,7 +466,7 @@ export function Messages() {
                     {t('cancel')}
                   </button>
                 )}
-              </Card>
+              </div>
             )}
           </div>
 
@@ -475,40 +475,22 @@ export function Messages() {
             myDrafts.length === 0 ? (
               <EmptyState title={t('drafts')} subtitle={L(isRtl, 'No drafts yet.', 'لا توجد مسودات بعد.')} />
             ) : (
-              <Card className="divide-y divide-slate-100 overflow-hidden p-0">
-                {myDrafts.map((d) => (
-                  <Row
-                    key={d.id}
-                    onClick={() => openDraft(d)}
-                    leading={<ActorLine actor={d.owner} size={40} showAddress={false} />}
-                    title={
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="min-w-0 truncate">
-                          {d.subject || L(isRtl, '(no subject)', '(بدون موضوع)')}
-                        </span>
-                        <Badge tone="amber">{t('draft')}</Badge>
+              <div className="classic-mail-list">
+                {myDrafts.map((d) => {
+                  const owner = resolve(d.owner)
+                  return <div key={d.id} className="classic-mail-row">
+                    <button type="button" onClick={() => openDraft(d)} className="classic-mail-open">
+                      <span className="classic-mail-avatar"><Avatar name={owner.displayName} color={owner.color} size={36} square={owner.isVirtual} photo={owner.photo} /></span>
+                      <span className="classic-mail-row-content">
+                        <span className="classic-mail-row-meta"><strong>{owner.displayName}</strong><time>{relativeTime(d.updatedAt, lang)}</time></span>
+                        <span className="classic-mail-row-subject"><span>{d.subject || L(isRtl, '(no subject)', '(بدون موضوع)')}</span><Badge tone="amber">{t('draft')}</Badge></span>
+                        <span className="classic-mail-row-preview">{d.body}</span>
                       </span>
-                    }
-                    subtitle={d.body}
-                    trailing={
-                      <div className="flex shrink-0 items-center gap-1">
-                        <span className="text-[11px] text-slate-400">{relativeTime(d.updatedAt, lang)}</span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            deleteDraft(d.id)
-                          }}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-300 transition hover:bg-rose-50 hover:text-rose-500"
-                          aria-label={t('delete')}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    }
-                  />
-                ))}
-              </Card>
+                    </button>
+                    <button type="button" onClick={() => deleteDraft(d.id)} className="classic-mail-row-action classic-mail-delete" aria-label={t('delete')}><Trash2 size={16} /></button>
+                  </div>
+                })}
+              </div>
             )
           ) : visibleThreads.length === 0 ? (
             <EmptyState
@@ -520,53 +502,24 @@ export function Messages() {
               }
             />
           ) : (
-            <Card className="divide-y divide-slate-100 overflow-hidden p-0">
+            <div className="classic-mail-list">
               {visibleThreads.map((th) => {
-                const other = otherParty(th.latest)
+                const other = resolve(otherParty(th.latest))
                 const unread = !th.latest.readBy.some((k) => keys.has(k))
                 const starred = isStarred(th.latest)
-                return (
-                  <Row
-                    key={th.threadId}
-                    onClick={() => openThreadDetail(th.threadId)}
-                    leading={<ActorLine actor={other} size={40} showAddress={false} />}
-                    title={
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="min-w-0 truncate">{th.latest.subject}</span>
-                        {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-gate-600" />}
-                      </span>
-                    }
-                    subtitle={th.latest.body}
-                    trailing={
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <div className="flex flex-col items-end gap-1">
-                          <span className="text-[11px] text-slate-400">
-                            {relativeTime(th.latest.createdAt, lang)}
-                          </span>
-                          {th.msgs.length > 1 && <Badge tone="slate">{th.msgs.length}</Badge>}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            toggleStarMessage(th.latest.id)
-                          }}
-                          className={cx(
-                            'inline-flex h-9 w-9 items-center justify-center rounded-full transition',
-                            starred
-                              ? 'text-amber-400 hover:bg-amber-50'
-                              : 'text-slate-300 hover:bg-slate-100 hover:text-amber-400',
-                          )}
-                          aria-label={starred ? t('unstar') : t('star')}
-                        >
-                          <Star size={16} fill={starred ? 'currentColor' : 'none'} />
-                        </button>
-                      </div>
-                    }
-                  />
-                )
+                return <div key={th.threadId} className={cx('classic-mail-row', unread && 'classic-mail-row-unread')}>
+                  <button type="button" onClick={() => openThreadDetail(th.threadId)} className="classic-mail-open">
+                    <span className="classic-mail-avatar"><Avatar name={other.displayName} color={other.color} size={36} square={other.isVirtual} photo={other.photo} /></span>
+                    <span className="classic-mail-row-content">
+                      <span className="classic-mail-row-meta"><strong>{other.displayName}</strong><time>{relativeTime(th.latest.createdAt, lang)}</time></span>
+                      <span className="classic-mail-row-subject"><span>{th.latest.subject}</span>{unread && <i className="classic-mail-unread-dot" aria-label={L(isRtl, 'Unread', 'غير مقروءة')} />}{th.msgs.length > 1 && <Badge tone="slate">{th.msgs.length}</Badge>}</span>
+                      <span className="classic-mail-row-preview">{th.latest.body}</span>
+                    </span>
+                  </button>
+                  <button type="button" onClick={() => toggleStarMessage(th.latest.id)} className={cx('classic-mail-row-action', starred && 'classic-mail-starred')} aria-label={starred ? t('unstar') : t('star')}><Star size={16} fill={starred ? 'currentColor' : 'none'} /></button>
+                </div>
               })}
-            </Card>
+            </div>
           )}
         </div>
       </div>
@@ -683,6 +636,7 @@ function FolderButton({
   icon: Icon,
   label,
   badge,
+  unread = false,
   active,
   depth = 0,
   onClick,
@@ -690,6 +644,7 @@ function FolderButton({
   icon: typeof InboxIcon
   label: string
   badge?: number
+  unread?: boolean
   active?: boolean
   depth?: number
   onClick: () => void
@@ -698,21 +653,20 @@ function FolderButton({
     <button
       type="button"
       onClick={onClick}
+      aria-current={active ? 'page' : undefined}
       style={depth ? { paddingInlineStart: 12 + depth * 14 } : undefined}
       className={cx(
-        'inline-flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-sm font-medium transition lg:w-full',
-        active
-          ? 'bg-gate-600 text-light shadow-sm'
-          : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 lg:border-transparent lg:bg-transparent lg:hover:bg-slate-100',
+        'classic-mail-folder',
+        active && 'classic-mail-folder-active',
       )}
     >
       <Icon size={16} className="shrink-0" />
-      <span className="truncate">{label}</span>
+      <span className="classic-mail-folder-name">{label}</span>
       {badge != null && (
         <span
           className={cx(
-            'ms-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold',
-            active ? 'bg-light/20 text-light' : 'bg-gate-100 text-gate-700',
+            'classic-mail-folder-count',
+            unread && 'classic-mail-folder-count-unread',
           )}
         >
           {badge}
@@ -839,8 +793,9 @@ function ThreadSheet({
       open={!!thread}
       onClose={onClose}
       title={latest.subject}
+      className="classic-mail-thread-dialog"
       footer={
-        <div className="flex flex-wrap gap-2">
+        <div className="classic-mail-thread-actions">
           <Button size="sm" variant="secondary" disabled={!canReply || latest.system} onClick={onReply}>
             <Reply size={15} /> {t('reply')}
           </Button>
@@ -902,7 +857,7 @@ function ThreadSheet({
           const starred = isStarred(m)
           return (
             <div key={m.id} className={mine ? 'flex justify-end' : 'flex justify-start'}>
-              <div className="group max-w-[82%]">
+              <div className="classic-mail-bubble-group group">
                 {!mine && (
                   <div className="mb-1">
                     <ActorLine actor={m.from} size={24} showAddress={false} />
@@ -983,12 +938,12 @@ function AttachmentChip({ att, onBubble, openLabel }: { att: AttachmentMeta; onB
   const content = (
     <>
       <FileText size={13} />
-      <span className="max-w-[10rem] truncate">{att.name}</span>
-      <span className={onBubble ? 'text-light/70' : 'text-slate-400'}>{humanSize(att.size)}</span>
+      <span className="classic-mail-attachment-name">{att.name}</span>
+      <span className={cx('classic-mail-attachment-size', onBubble ? 'text-light/70' : 'text-slate-400')}>{humanSize(att.size)}</span>
     </>
   )
   const cls = cx(
-    'inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium',
+    'classic-mail-attachment inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium',
     onBubble ? 'bg-white/15 text-light' : 'bg-white text-slate-600 ring-1 ring-slate-200',
   )
   if (att.dataUrl) {
@@ -1192,15 +1147,17 @@ function ComposeEditor({
       open
       onClose={onClose}
       title={title}
+      className="classic-mail-compose-dialog"
       footer={
         canSend ? (
-          <div className="flex gap-2">
+          <div className="classic-mail-composer-footer">
+            <button type="button" onClick={() => fileRef.current?.click()} className="classic-mail-composer-attach" aria-label={t('attach')} title={t('attach')}><Paperclip size={20} /></button>
             {canDraft && (
-              <Button variant="subtle" disabled={!canSaveDraft} onClick={saveDraft} className="shrink-0">
+              <Button variant="secondary" disabled={!canSaveDraft} onClick={saveDraft} className="classic-mail-composer-save">
                 <FileText size={16} /> {t('saveDraft')}
               </Button>
             )}
-            <Button full disabled={!valid} onClick={send}>
+            <Button full disabled={!valid} onClick={send} className="classic-mail-composer-send">
               <SendIcon size={16} /> {to.length > 1 ? `${t('send')} · ${to.length}` : t('send')}
             </Button>
           </div>
@@ -1212,8 +1169,9 @@ function ComposeEditor({
       }
     >
       {canSend ? (
-        <div className="space-y-4 py-2">
-          <div>
+        <div className="classic-mail-composer">
+          <div className="classic-mail-composer-sender"><span>{L(isRtl, 'From', 'من')}</span><ActorLine actor={meRef} size={32} /></div>
+          <div className="classic-mail-composer-addresses">
             <RecipientPicker
               label={t('to')}
               required
@@ -1229,7 +1187,7 @@ function ComposeEditor({
               isRtl={isRtl}
             />
             {(!showCc || !showBcc) && (
-              <div className="mt-2 flex gap-3 ps-1">
+              <div className="classic-mail-composer-recipient-tools">
                 {!showCc && (
                   <button
                     type="button"
@@ -1253,7 +1211,7 @@ function ComposeEditor({
           </div>
 
           {showCc && (
-            <RecipientPicker
+            <div className="classic-mail-composer-addresses"><RecipientPicker
               label={t('cc')}
               options={options}
               groups={groups}
@@ -1265,11 +1223,11 @@ function ComposeEditor({
               resolveLabel={resolveLabel}
               placeholder={t('searchRecipients')}
               isRtl={isRtl}
-            />
+            /></div>
           )}
 
           {showBcc && (
-            <RecipientPicker
+            <div className="classic-mail-composer-addresses"><RecipientPicker
               label={t('bcc')}
               options={options}
               groups={groups}
@@ -1281,29 +1239,29 @@ function ComposeEditor({
               resolveLabel={resolveLabel}
               placeholder={t('searchRecipients')}
               isRtl={isRtl}
-            />
+            /></div>
           )}
 
           {!isForward && (
-            <Field label={t('subject')} required>
-              <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
-            </Field>
+            <div className="classic-mail-composer-subject"><Field label={t('subject')} required>
+              <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={L(isRtl, 'What is this about?', 'ما موضوع الرسالة؟')} />
+            </Field></div>
           )}
 
-          <Field label={isForward ? L(isRtl, 'Add a note', 'أضف ملاحظة') : t('body')} required={!isForward}>
-            <Textarea rows={isForward ? 3 : 5} value={body} onChange={(e) => setBody(e.target.value)} />
-          </Field>
+          <div className="classic-mail-composer-message"><Field label={isForward ? L(isRtl, 'Add a note', 'أضف ملاحظة') : t('body')} required={!isForward}>
+            <Textarea rows={isForward ? 3 : 8} value={body} onChange={(e) => setBody(e.target.value)} placeholder={L(isRtl, 'Write your message…', 'اكتب رسالتك…')} />
+          </Field></div>
 
           {/* Forwarded content preview */}
           {isForward && source && (
-            <div className="rounded-2xl bg-slate-50 p-3 text-xs text-slate-500">
+            <div className="classic-mail-composer-forward rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
               <div className="mb-1 font-semibold text-slate-600">{t('forward')}</div>
               <p className="line-clamp-3 whitespace-pre-wrap">{source.body}</p>
             </div>
           )}
 
           {/* Attachments */}
-          <div>
+          <div className="classic-mail-composer-attachments">
             <input
               ref={fileRef}
               type="file"
@@ -1314,14 +1272,6 @@ function ComposeEditor({
                 e.target.value = ''
               }}
             />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-dashed border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-50"
-            >
-              <Paperclip size={14} /> {t('attach')}
-            </button>
-
             {(attachments.length > 0 || (isForward && source?.attachments?.length)) && (
               <div className="mt-2 space-y-2">
                 {isForward && source?.attachments && source.attachments.length > 0 && (

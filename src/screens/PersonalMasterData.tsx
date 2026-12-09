@@ -332,11 +332,11 @@ export function PersonalMasterData() {
 
       {/* header */}
       <Card className="p-4">
-        <div className="flex items-center gap-3">
+        <div className="classic-personal-header">
           <Avatar name={me.fullName} color={me.avatarColor} photo={me.photo} size={52} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 truncate text-base font-bold text-slate-800">{me.fullName}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 text-base font-bold text-slate-800">{me.fullName}</div>
               <span className="shrink-0">
                 <VerificationBadge level={levelOf(me.verification)} />
               </span>

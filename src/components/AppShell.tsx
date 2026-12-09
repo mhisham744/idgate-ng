@@ -1,24 +1,47 @@
-import { useState } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
-import { Home, MessageSquare, Bell, Wrench, Settings, ChevronDown, Globe, Sun, Moon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Home, MessageSquare, Bell, Wrench, Settings, ChevronDown, Globe, Sun, Moon, Menu, Search, Building2, UsersRound, WalletCards, BriefcaseBusiness, ArrowUpRight } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, useI18n } from '@/i18n'
 import { useTheme } from '@/theme'
-import { Badge, cx } from '@/ui/primitives'
+import { Badge, cx, Sheet, Input } from '@/ui/primitives'
 import { useResolveActor } from '@/components/identity'
 import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
 import { StatusBar } from '@/components/StatusBar'
 import { actorKey } from '@/lib/identity'
 import { useInboxScopeKeys } from '@/lib/userScope'
 import { VerificationBadge } from '@/components/VerificationBadge'
+import { Brand } from '@/components/Brand'
 
 const TABS = [
-  { to: '/home', key: 'home', icon: Home },
-  { to: '/messages', key: 'messages', icon: MessageSquare },
-  { to: '/notifications', key: 'notification', icon: Bell },
-  { to: '/tools', key: 'tools', icon: Wrench },
-  { to: '/settings', key: 'settings', icon: Settings },
+  { to: '/home', en: 'Overview', ar: 'نظرة عامة', icon: Home, key: 'home' },
+  { to: '/messages', en: 'Messages', ar: 'الرسائل', icon: MessageSquare, key: 'messages' },
+  { to: '/notifications', en: 'Statements', ar: 'الإفادات', icon: Bell, key: 'notification' },
+  { to: '/tools', en: 'All tools', ar: 'الأدوات', icon: Wrench, key: 'tools' },
+  { to: '/settings', en: 'Settings', ar: 'الإعدادات', icon: Settings, key: 'settings' },
 ] as const
+const MORE = [
+  { to: '/tools/wallet', en: 'Identity wallet', ar: 'محفظة الهوية', icon: WalletCards },
+  { to: '/settings/entities', en: 'Organizations', ar: 'الجهات', icon: Building2 },
+  { to: '/directory', en: 'Directory', ar: 'الدليل', icon: UsersRound },
+  { to: '/tools/vacancies', en: 'Opportunities', ar: 'الفرص الوظيفية', icon: BriefcaseBusiness },
+  { to: '/tools/talent', en: 'Talent search', ar: 'البحث عن المواهب', icon: Search },
+] as const
+const DESTINATIONS = [...TABS, ...MORE]
+const DETAIL_PAGES = [
+  { to: '/tools/idgate', en: 'IDGate Code', ar: 'رمز IDGate' },
+  { to: '/tools/verify', en: 'Verify credential', ar: 'التحقق من البطاقة' },
+  { to: '/tools/whatsapp', en: 'WhatsApp', ar: 'واتساب' },
+  { to: '/tools/groups', en: 'Groups', ar: 'المجموعات' },
+  { to: '/settings/groups', en: 'Groups', ar: 'المجموعات' },
+  { to: '/settings/personal', en: 'Personal account', ar: 'الحساب الشخصي' },
+  { to: '/settings/communication-areas', en: 'Communication areas', ar: 'مناطق التواصل' },
+  { to: '/settings/link-position', en: 'Link request', ar: 'طلب ربط' },
+  { to: '/settings/delegation-show', en: 'Delegations', ar: 'التفويضات' },
+  { to: '/settings/tawkeel', en: 'Power of attorney', ar: 'التوكيلات' },
+  { to: '/settings/entities/new', en: 'Create organization', ar: 'إنشاء جهة' },
+  { to: '/settings/about', en: 'About IDGate', ar: 'عن IDGate' },
+]
 
 /** Language toggle — used in the desktop sidebar and the mobile top bar. */
 function LangToggle({ className }: { className?: string }) {
@@ -56,7 +79,13 @@ function ThemeToggle({ className }: { className?: string }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { t, dir } = useLang()
+  const { dir } = useLang()
+  const L = (en: string, ar: string) => dir === 'rtl' ? ar : en
+  const navigate = useNavigate()
+  const main = useRef<HTMLElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
   const location = useLocation()
   const active = useStore((s) => s.active)
   const me = useStore((s) => s.currentNormal())
@@ -85,125 +114,90 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       !n.frozen &&
       (n.recipients ?? []).some((rc) => keys.has(actorKey(rc.ref)) && rc.status === 'pending'),
   ).length
-  const badgeFor = (key: string) => (key === 'messages' ? unreadMsgs : key === 'notification' ? pendingNotes : 0)
 
   const r = resolve(active)
 
-  // Data-dense org-management screens use the full width; everything else stays
-  // in the comfortable phone-style reading column.
   const wide = location.pathname.startsWith('/settings/entity/')
+  const page = [...DESTINATIONS, ...DETAIL_PAGES].find(item => item.to === location.pathname)
+  const pageName = page ? L(page.en, page.ar) : wide ? L('Manage organization', 'إدارة الجهة') : L('Workspace', 'مساحة العمل')
+  const withinPath = (path: string) => location.pathname === path || location.pathname.startsWith(path + '/')
+  const selectedPath = wide ? '/settings/entities' : MORE.find(item => withinPath(item.to))?.to ?? TABS.find(item => withinPath(item.to))?.to
+  const activePath = (path: string) => path === selectedPath
+  const count = (path: string) => path === '/messages' ? unreadMsgs : path === '/notifications' ? pendingNotes : 0
+  useEffect(() => { main.current?.scrollTo({ top: 0 }); setMenuOpen(false) }, [location.pathname])
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); setQuery(''); setSearchOpen(true)
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
+  const navLink = (item: typeof DESTINATIONS[number]) => <NavLink
+    key={item.to} to={item.to} end className={() => cx('classic-nav-link', activePath(item.to) && 'active')}
+    onClick={() => setMenuOpen(false)}
+  >
+    <item.icon size={18} strokeWidth={1.7} /><span>{L(item.en, item.ar)}</span>
+    {count(item.to) > 0 && <span className="classic-nav-count">{count(item.to) > 99 ? '99+' : count(item.to)}</span>}
+  </NavLink>
+  const account = <button type="button" className="classic-account" aria-label={L('Switch identity', 'تبديل الهوية')} onClick={() => { setMenuOpen(false); setSwitcherOpen(true) }}>
+    <PresenceAvatar name={r.displayName} color={r.color} size={34} square={r.isVirtual} presence={presence} />
+    <span className="classic-account-details"><strong>{r.displayName}</strong><small>{r.isVirtual ? L('Organization workspace', 'مساحة عمل الجهة') : L('Personal workspace', 'مساحة العمل الشخصية')}</small></span>
+    {active?.kind === 'normal' && me && <VerificationBadge level={authorityLevelOf(me.id)} variant="icon" />}
+    <ChevronDown size={14} />
+  </button>
 
   return (
-    <div className="flex h-dvh w-full aurora-app text-slate-900" dir={dir}>
-      {/* ── Desktop sidebar ─────────────────────────────────────────────── */}
-      <aside className="hidden w-72 shrink-0 flex-col border-e border-white/10 glass-nav lg:flex">
-        <div className="flex items-center gap-2.5 px-6 py-5">
-          <img src="gate.svg" alt="" className="h-8 w-8" />
-          <div className="leading-tight">
-            <div className="font-bold tracking-tight text-gate-800">{t('appName')}</div>
-            <div className="text-[11px] text-slate-400">{dir === 'rtl' ? 'بوابة الهوية · مصر' : 'Identity Gate · Egypt'}</div>
-          </div>
+    <div className="classic-shell" dir={dir}>
+      <a href="#main-content" className="classic-skip" onClick={event => { event.preventDefault(); main.current?.focus() }}>{L('Skip to content', 'انتقل إلى المحتوى')}</a>
+      <aside className="classic-sidebar">
+        <div className="idgate-sidebar-brand"><Brand className="idgate-brand--sidebar" /><div className="idgate-sidebar-descriptor">{L('IDENTITY, CONNECTED.', 'هويتك. متصلة.')}</div></div>
+        <div className="classic-sidebar-scroll thin-scroll">
+          <p className="classic-nav-caption">{L('Workspace', 'مساحة العمل')}</p>
+          <nav aria-label={L('Main navigation', 'التنقل الرئيسي')}>{TABS.slice(0, 4).map(navLink)}</nav>
+          <p className="classic-nav-caption">{L('Identity & organization', 'الهوية والجهات')}</p>
+          <nav aria-label={L('Your resources', 'مواردك')}>{MORE.map(navLink)}</nav>
         </div>
-
-        <div className="px-3">
-          <button
-            onClick={() => setSwitcherOpen(true)}
-            className="flex w-full items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-start transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
-          >
-            <PresenceAvatar name={r.displayName} color={r.color} size={36} square={r.isVirtual} presence={presence} />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <div className="truncate text-sm font-semibold text-slate-800">{r.displayName}</div>
-                {active?.kind === 'normal' && me && <VerificationBadge level={authorityLevelOf(me.id)} variant="icon" />}
-              </div>
-              <div className="truncate font-address text-[11px] text-gate-700"><bdi>{r.address}</bdi></div>
-            </div>
-            <ChevronDown size={18} className="text-slate-400" />
-          </button>
-        </div>
-
-        <nav className="mt-4 flex-1 space-y-1 px-3">
-          {TABS.map((tab) => {
-            const isActive = location.pathname.startsWith(tab.to)
-            const badge = badgeFor(tab.key)
-            const Icon = tab.icon
-            return (
-              <NavLink
-                key={tab.key}
-                to={tab.to}
-                className={cx(
-                  'flex items-center gap-3 rounded-2xl border-s-2 border-transparent px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
-                  isActive ? 'border-s-2 border-gate-600 bg-gate-50 text-gate-700 font-semibold' : 'text-slate-600 hover:bg-slate-50',
-                )}
-              >
-                <div className="relative">
-                  <Icon size={20} strokeWidth={isActive ? 2.4 : 2} />
-                  {badge > 0 && (
-                    <span className="absolute -top-1.5 -end-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-light">
-                      {badge}
-                    </span>
-                  )}
-                </div>
-                <span>{t(tab.key)}</span>
-              </NavLink>
-            )
-          })}
-        </nav>
-
-        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3">
-          <span className="text-[11px] text-slate-400">{dir === 'rtl' ? 'نموذج تجريبي' : 'Interactive demo'}</span>
-          <div className="flex items-center gap-1.5">
-            <ThemeToggle className="bg-slate-100 text-slate-600 hover:bg-slate-200 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white" />
-            <LangToggle className="bg-slate-100 text-slate-600 hover:bg-slate-200 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white" />
-          </div>
+        <div className="classic-sidebar-bottom">
+          {navLink(TABS[4])}
+          {account}
+          <div className="classic-sidebar-footer"><span>{L('Demo workspace', 'مساحة عمل تجريبية')}</span><ThemeToggle /><LangToggle /></div>
         </div>
       </aside>
-
-      {/* ── Main column ─────────────────────────────────────────────────── */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Scrollable content — full-screen on mobile (no top shellbar); phone-style
-            reading column by default, wide for data-dense org-management screens. */}
-        <main className="relative flex-1 overflow-y-auto thin-scroll">
-          <div className={cx('mx-auto w-full lg:py-4', wide ? 'max-w-[110rem]' : 'max-w-2xl')}>
-            <div className="px-4 pt-[max(1rem,env(safe-area-inset-top))] lg:px-0 lg:pt-0">
-              <StatusBar />
-            </div>
-            {children}
+      <div className="classic-body">
+        <header className="classic-topbar">
+          <div className="classic-breadcrumb">
+            <button type="button" className="classic-icon-button classic-mobile-menu" aria-label={L('Open navigation', 'فتح التنقل')} onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
+            <span className="classic-breadcrumb-parent">IDGate<span>/</span></span><strong>{pageName}</strong>
           </div>
+          <div className="classic-topbar-actions">
+            <button type="button" className="classic-search-button" aria-label={L('Search workspace', 'بحث في مساحة العمل')} onClick={() => { setQuery(''); setSearchOpen(true) }}><Search size={17} /><span>{L('Find a page', 'ابحث عن صفحة')}</span><kbd>⌘ K</kbd></button>
+            <button type="button" className="classic-icon-button" aria-label={L('Open statements', 'فتح الإفادات')} onClick={() => navigate('/notifications')}><Bell size={19} />{pendingNotes > 0 && <span className="classic-unread-badge">{pendingNotes > 99 ? '99+' : pendingNotes}</span>}</button>
+            <button type="button" className="classic-topbar-avatar" aria-label={L('Switch identity', 'تبديل الهوية')} onClick={() => setSwitcherOpen(true)}><PresenceAvatar name={r.displayName} color={r.color} size={30} square={r.isVirtual} presence={presence} /></button>
+          </div>
+        </header>
+        <div className="classic-activity"><StatusBar /></div>
+        <main id="main-content" ref={main} tabIndex={-1} data-route={location.pathname} className="classic-scroll thin-scroll">
+          <div className={cx('classic-page', wide && 'classic-page--wide')}>{children}</div>
         </main>
-
-        {/* Mobile bottom nav */}
-        <nav className="shrink-0 border-t border-white/10 glass-nav px-1 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1.5 lg:hidden">
-          <div className="flex items-stretch justify-around">
-            {TABS.map((tab) => {
-              const isActive = location.pathname.startsWith(tab.to)
-              const badge = badgeFor(tab.key)
-              const Icon = tab.icon
-              return (
-                <NavLink
-                  key={tab.key}
-                  to={tab.to}
-                  className={cx(
-                    'relative flex flex-1 flex-col items-center gap-0.5 rounded-2xl px-2 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
-                    isActive ? 'bg-gate-50 text-gate-600' : 'text-slate-500',
-                  )}
-                >
-                  <div className="relative">
-                    <Icon size={22} strokeWidth={isActive ? 2.4 : 2} />
-                    {badge > 0 && (
-                      <span className="absolute -top-1.5 -end-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-light">
-                        {badge}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[10px] font-medium">{t(tab.key)}</span>
-                </NavLink>
-              )
-            })}
-          </div>
+        <nav className="classic-mobile-nav" aria-label={L('Mobile navigation', 'التنقل عبر الهاتف')}>
+          {TABS.map(item => <NavLink key={item.to} to={item.to} className={() => cx(withinPath(item.to) && 'active')} aria-label={L(item.en, item.ar) + (count(item.to) ? ', ' + count(item.to) : '')}>
+            <span className="classic-mobile-nav-icon"><item.icon size={21} strokeWidth={withinPath(item.to) ? 2 : 1.7} />{count(item.to) > 0 && <span className="classic-unread-badge">{count(item.to) > 99 ? '99+' : count(item.to)}</span>}</span>
+            <span>{L(item.en, item.ar)}</span>
+          </NavLink>)}
         </nav>
       </div>
-
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title={L('Your workspace', 'مساحة عملك')} className="classic-drawer">
+        <Brand className="idgate-brand--sidebar" />
+        <nav className="classic-drawer-links">{DESTINATIONS.map(navLink)}</nav>
+        {account}
+        <div className="classic-drawer-controls"><ThemeToggle /><LangToggle /></div>
+      </Sheet>
+      <Sheet open={searchOpen} onClose={() => setSearchOpen(false)} title={L('Find a page', 'ابحث عن صفحة')}>
+        <Input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder={L('Search your workspace…', 'ابحث في مساحة عملك…')} aria-label={L('Search pages', 'البحث عن الصفحات')} />
+        <div className="classic-quick-search">{DESTINATIONS.filter(item => (item.en + ' ' + item.ar).toLowerCase().includes(query.toLowerCase())).map(item => <button type="button" key={item.to} onClick={() => { setSearchOpen(false); navigate(item.to) }}><item.icon size={18} /><span>{L(item.en, item.ar)}</span><ArrowUpRight size={15} /></button>)}</div>
+      </Sheet>
       <AccountSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
     </div>
   )

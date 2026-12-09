@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import '@/classic-communications.css'
 import {
   Check,
   X as XIcon,
@@ -27,9 +28,7 @@ import { useInboxScopeKeys, myRecipientOf } from '@/lib/userScope'
 import { GENESIS_HASH, credentialPayload, hashObject, makeSerial, receiptPayload, simulatedSignature } from '@/lib/crypto'
 import {
   Button,
-  Card,
   Badge,
-  Chip,
   Field,
   Input,
   Textarea,
@@ -245,35 +244,36 @@ export function Notifications() {
   if (!active) return null
 
   return (
-    <div className="p-4 pb-8">
-      <h1 className="mb-4 min-w-0 truncate text-xl font-bold text-slate-800">{t('notification')}</h1>
+    <div className="classic-communications classic-notes-page">
+      <header className="classic-communication-heading"><div><h1>{t('notification')}</h1><p>{inboxPending ? L(isRtl, `${inboxPending} awaiting your response`, `${inboxPending} بانتظار ردك`) : L(isRtl, 'Your requests and official correspondence', 'طلباتك ومراسلاتك الرسمية')}</p></div></header>
 
-      <div className="flex flex-col gap-4 md:flex-row md:items-start">
-        {/* Classification rail — vertical column on desktop, scrollable chip row on mobile */}
-        <nav className="-mx-4 flex shrink-0 gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:w-44 md:flex-col md:overflow-visible md:px-0 md:pb-0">
+      <div className="classic-notes-shell">
+        {/* Folders reflow into a grid on phones so every destination stays reachable. */}
+        <nav className="classic-note-folders" aria-label={L(isRtl, 'Statement folders', 'مجلدات الإفادات')}>
           {FOLDERS.map((f) => (
-            <Chip key={f.key} active={folder === f.key} onClick={() => setFolder(f.key)}>
-              <span className="flex items-center gap-1.5">
+            <button type="button" key={f.key} aria-current={folder === f.key ? 'page' : undefined} onClick={() => setFolder(f.key)} className={cx('classic-note-folder', folder === f.key && 'classic-note-folder-active')}>
+              <span>
                 {t(f.labelKey)}
-                {f.key === 'inbox' && inboxPending > 0 && (
-                  <span className="inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-4 text-white">
+              </span>
+              {f.key === 'inbox' && inboxPending > 0 && (
+                  <span className="classic-mail-folder-count classic-mail-folder-count-unread">
                     {inboxPending}
                   </span>
-                )}
-              </span>
-            </Chip>
+              )}
+            </button>
           ))}
         </nav>
 
-        <div className="min-w-0 flex-1 space-y-4">
+        <div className="classic-notes-main">
           {/* Subject search + Advanced */}
-          <div className="flex items-center gap-2">
+          <div className="classic-mail-search-row">
             <div className="relative flex-1">
               <Search size={16} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t('searchNotifications')}
+                aria-label={t('searchNotifications')}
                 className="ps-9"
               />
             </div>
@@ -281,7 +281,7 @@ export function Notifications() {
               size="sm"
               variant={advActive(adv) ? 'primary' : 'secondary'}
               onClick={() => setAdvOpen(true)}
-              className="shrink-0 whitespace-nowrap"
+              className="classic-mail-filter"
             >
               <SlidersHorizontal size={14} /> {t('advancedSearch')}
             </Button>
@@ -293,7 +293,7 @@ export function Notifications() {
               subtitle={L(isRtl, 'Nothing here yet.', 'لا يوجد شيء بعد.')}
             />
           ) : (
-            <div className="space-y-3">
+            <div className="classic-note-list">
               {list.map((n) => (
                 <NoteCard
                   key={n.id}
@@ -377,6 +377,7 @@ function AdvancedSearchSheet({
       open={open}
       onClose={onClose}
       title={t('advancedSearch')}
+      className="classic-note-search-dialog"
       footer={
         <div className="flex gap-2">
           <Button full onClick={() => onApply(draft)}>
@@ -470,9 +471,9 @@ function NoteCard({
       : false
 
   return (
-    <Card className="space-y-3 p-4 cursor-pointer transition hover:bg-slate-50" onClick={onOpen}>
+    <button type="button" className={cx('classic-note-card glass-card', unread && 'classic-note-card-unread')} onClick={onOpen}>
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="classic-note-card-kinds">
           {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />}
           <Badge tone="gate">{bl(NOTE_KIND_LABELS[note.kind], lang)}</Badge>
           <Badge tone={isSender ? 'violet' : 'teal'}>{isSender ? t('sent') : t('received')}</Badge>
@@ -492,8 +493,8 @@ function NoteCard({
       <ActorLine actor={isSender ? (note.recipients?.[0]?.ref ?? note.from) : note.from} size={36} />
 
       <div>
-        <div className="text-sm font-semibold text-slate-800">{note.subject}</div>
-        <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-slate-600">{note.body}</p>
+        <h2 className="classic-note-card-subject">{note.subject}</h2>
+        <p className="classic-note-card-preview">{note.body}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
@@ -519,7 +520,7 @@ function NoteCard({
           <Badge tone={STATUS_TONE[myRec.status]}>{statusLabel(myRec.status, isRtl)}</Badge>
         ) : null}
       </div>
-    </Card>
+    </button>
   )
 }
 
@@ -594,7 +595,7 @@ function NoteThreadSheet({
   if (!note) return null
 
   return (
-    <Sheet open={!!note} onClose={onClose} title={note.subject}>
+    <Sheet open={!!note} onClose={onClose} title={note.subject} className="classic-note-thread-dialog">
       <div className="space-y-4 pb-2">
         {/* Envelope */}
         <div className="space-y-2 rounded-2xl bg-slate-50 p-3">

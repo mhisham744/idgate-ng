@@ -1,14 +1,15 @@
 import { useState } from 'react'
-import { ShieldCheck, Globe, LogIn, UserPlus } from 'lucide-react'
+import { Globe, ArrowRight, UserPlus } from 'lucide-react'
 import { useLang, useI18n } from '@/i18n'
 import { Button, Card } from '@/ui/primitives'
 import { SignIn } from '@/screens/onboarding/SignIn'
 import { RegisterWizard } from '@/screens/onboarding/RegisterWizard'
+import { Brand } from '@/components/Brand'
 
 type Mode = 'landing' | 'signin' | 'register'
 
 export function Onboarding() {
-  const { t, isRtl } = useLang()
+  const { isRtl } = useLang()
   const L = (en: string, ar: string) => (isRtl ? ar : en)
   const lang = useI18n((s) => s.lang)
   const toggleLang = useI18n((s) => s.toggle)
@@ -16,48 +17,51 @@ export function Onboarding() {
   const [mode, setMode] = useState<Mode>('landing')
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col items-center justify-center p-5">
-      {/* Language toggle (top corner) */}
+    <div className={`identity-entry ${mode !== 'landing' ? 'identity-entry--form' : ''}`}>
       <button
         onClick={toggleLang}
-        className="absolute top-4 end-4 flex items-center gap-1.5 rounded-full bg-light/10 px-3 py-1.5 text-xs font-medium text-light backdrop-blur transition hover:bg-light/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light/70 focus-visible:ring-offset-0"
+        className="identity-entry-language"
         aria-label="Toggle language"
       >
         <Globe size={14} />
-        {lang === 'ar' ? 'EN' : 'ع'}
+        {lang === 'ar' ? 'English' : 'العربية'}
       </button>
 
-      <div className="w-full max-w-md space-y-5">
-        {/* Brand hero */}
-        <div className="flex flex-col items-center gap-3 pt-2 text-center text-light">
-          <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-light/15 backdrop-blur">
-            <ShieldCheck className="h-8 w-8 text-light" aria-hidden />
+      <div className="identity-entry-layout">
+        <header className="identity-entry-intro">
+          <Brand className="idgate-brand--hero" />
+          <div className="identity-entry-statement">
+            <h1>{L('One identity.', 'هوية واحدة.')}<br /><span>{L('Every role.', 'كل أدوارك.')}</span></h1>
+            <p>{L('Official communication.', 'تواصل رسمي.')} <span>{L('Built around you.', 'يبدأ بك.')}</span></p>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">{t('appName')}</h1>
-            <p className="text-sm text-light/80">{t('subtitle')}</p>
+          <div className="identity-entry-signature">
+            <span aria-hidden="true" />
+            {L('Identity Gate · Egypt', 'بوابة الهوية · مصر')}
           </div>
-        </div>
+        </header>
 
+        <div className="identity-entry-panel">
         {mode === 'landing' && (
-          <Card className="animate-slide-up space-y-4 p-5">
-            <p className="text-start text-sm leading-relaxed text-slate-600">
+          <Card className="identity-entry-welcome animate-slide-up">
+            <p className="identity-entry-eyebrow">{L('YOUR IDENTITY. CONNECTED.', 'هويتك. متصلة.')}<span aria-hidden="true" /></p>
+            <h2>{L('Welcome to IDGate', 'أهلًا بك في IDGate')}</h2>
+            <p className="identity-entry-description">
               {L(
-                'One identity, many roles. Be yourself, or act through an official position granted by a company, ministry, or club — with communication that is always accountable.',
-                'هوية واحدة بأدوار متعددة. كن نفسك، أو تصرّف عبر منصب رسمي ممنوح من شركة أو وزارة أو نادٍ — مع تواصل رسمي وموثّق دائمًا.',
+                'Access your personal identity and the organizations you represent. A single place for the roles, relationships, and conversations that matter.',
+                'ادخل إلى هويتك الشخصية والجهات التي تمثّلها. مكان واحد لأدوارك وعلاقاتك وتواصلك الرسمي.',
               )}
             </p>
 
-            <div className="space-y-2">
-              <Button full size="lg" onClick={() => setMode('signin')}>
-                <LogIn size={18} /> {L('Sign in', 'تسجيل الدخول')}
+            <div className="identity-entry-actions">
+              <Button full size="lg" className="identity-entry-primary" onClick={() => setMode('signin')}>
+                {L('Sign in', 'تسجيل الدخول')}<ArrowRight size={19} className={isRtl ? 'rotate-180' : ''} />
               </Button>
-              <Button full size="lg" variant="secondary" onClick={() => setMode('register')}>
+              <Button full size="lg" variant="secondary" className="identity-entry-secondary" onClick={() => setMode('register')}>
                 <UserPlus size={18} /> {L('Create a new IDGate account', 'إنشاء حساب IDGate جديد')}
               </Button>
             </div>
 
-            <p className="text-center text-xs text-slate-500">
+            <p className="identity-entry-note">
               {L(
                 'New accounts are verified with ID, liveness, and a registry check.',
                 'الحسابات الجديدة تُوثَّق بالبطاقة والحيوية والتحقق من السجل.',
@@ -68,6 +72,7 @@ export function Onboarding() {
 
         {mode === 'signin' && <SignIn onBack={() => setMode('landing')} />}
         {mode === 'register' && <RegisterWizard onBack={() => setMode('landing')} />}
+        </div>
       </div>
     </div>
   )

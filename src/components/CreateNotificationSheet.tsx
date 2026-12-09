@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
+import '@/classic-communications.css'
 import { FileText, Paperclip, X as XIcon } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { actorKey, uid } from '@/lib/identity'
-import { useResolveActor } from '@/components/identity'
+import { ActorLine, useResolveActor } from '@/components/identity'
 import { useRecipientSources } from '@/lib/userScope'
 import { RecipientPicker } from '@/components/RecipientPicker'
 import type { PickerGroup } from '@/components/RecipientPicker'
@@ -131,6 +132,7 @@ export function CreateNotificationSheet({ open, onClose }: { open: boolean; onCl
       open={open}
       onClose={close}
       title={t('createNotification')}
+      className="classic-note-compose-dialog"
       footer={
         <Button
           full
@@ -156,7 +158,8 @@ export function CreateNotificationSheet({ open, onClose }: { open: boolean; onCl
         </Button>
       }
     >
-      <div className="space-y-4 py-2">
+      <div className="classic-note-compose-form">
+        {active && <div className="classic-mail-composer-sender"><span>{L(isRtl, 'From', 'من')}</span><ActorLine actor={active} size={32} /></div>}
         <Field label={t('type')} required>
           <Select value={kind} onChange={(e) => setKind(e.target.value as NoteKind)}>
             <option value="">{L(isRtl, 'Select type…', 'اختر النوع…')}</option>
@@ -189,22 +192,24 @@ export function CreateNotificationSheet({ open, onClose }: { open: boolean; onCl
         <Field label={t('body')} required>
           <Textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
+        <div className="classic-note-schedule">
         <Field label={t('targetDate')} required>
           <Input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
         </Field>
         <Field label={t('targetTime')} required>
           <Input type="time" value={targetTime} onChange={(e) => setTargetTime(e.target.value)} />
         </Field>
+        </div>
         <Field label={t('targetVenue')} hint={t('optional')}>
           <Input value={targetVenue} onChange={(e) => setTargetVenue(e.target.value)} />
         </Field>
 
-        <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5">
+        <div className="classic-note-signature">
           <div>
             <div className="text-sm font-medium text-slate-700">{t('requiresSignature')}</div>
             <div className="text-[11px] text-slate-500">{t('requiresSignatureHint')}</div>
           </div>
-          <Toggle checked={requiresSignature} onChange={setRequiresSignature} />
+          <Toggle checked={requiresSignature} onChange={setRequiresSignature} label={t('requiresSignature')} />
         </div>
         {PAY_NOW_ENABLED && (
           <Field label={t('requestPayment')} hint={t('optional')}>
@@ -226,7 +231,7 @@ export function CreateNotificationSheet({ open, onClose }: { open: boolean; onCl
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-2xl border border-dashed border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-50"
+            className="classic-note-attach"
           >
             <Paperclip size={14} /> {t('addAttachment')}
           </button>

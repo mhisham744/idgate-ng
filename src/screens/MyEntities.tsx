@@ -1,11 +1,12 @@
 import { Building2, ChevronRight, Layers, Plus, Users, Briefcase } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { ORG_TYPE_LABELS, LEGAL_TYPE_LABELS } from '@/data/reference'
-import { Avatar, Badge, Button, Card, EmptyState, SectionHeader } from '@/ui/primitives'
+import { Avatar, Badge, Button, EmptyState } from '@/ui/primitives'
 import { EntityVerificationBadge } from '@/components/VerificationBadge'
 import type { LegalEntity } from '@/types'
+import './classic-resources.css'
 
 export function MyEntities() {
   const navigate = useNavigate()
@@ -31,68 +32,77 @@ export function MyEntities() {
   }
 
   return (
-    <div className="p-4 space-y-4 pb-8">
-      <SectionHeader
-        title={t('myEntities')}
-        action={
-          active?.kind === 'normal' ? (
-            <Button size="sm" variant="secondary" onClick={() => navigate('/settings/entities/new')}>
-              <Plus size={14} /> {t('registerEntity')}
-            </Button>
-          ) : undefined
-        }
-      />
+    <div className="resource-page resource-organizations">
+      <header className="resource-heading">
+        <div>
+          <h1>{t('myEntities')}</h1>
+          <p>{L('Manage the organizations you administer or lead.', 'إدارة المؤسسات التي تتولى إدارتها أو قيادتها.')}</p>
+        </div>
+        {active?.kind === 'normal' && (
+          <Button onClick={() => navigate('/settings/entities/new')}>
+            <Plus size={16} /> {t('registerEntity')}
+          </Button>
+        )}
+      </header>
 
       {mine.length === 0 ? (
-        <EmptyState
-          icon={<Building2 size={40} />}
-          title={L('No organizations yet', 'لا توجد مؤسسات بعد')}
-          subtitle={L(
-            'Register a company, ministry, university or club to issue virtual identities.',
-            'سجّل شركة أو وزارة أو جامعة أو نادٍ لإصدار هويات افتراضية.',
-          )}
-        />
+        <div className="resource-empty">
+          <EmptyState
+            icon={<Building2 size={40} />}
+            title={L('No organizations yet', 'لا توجد مؤسسات بعد')}
+            subtitle={L(
+              'Register a company, ministry, university or club to issue virtual identities.',
+              'سجّل شركة أو وزارة أو جامعة أو نادٍ لإصدار هويات افتراضية.',
+            )}
+          />
+        </div>
       ) : (
-        <div className="space-y-3">
+        <div className="resource-grid resource-organization-grid">
           {mine.map((e) => {
             const st = statusOf(e)
             const posCount = positions.filter((p) => p.entityId === e.id).length
             const virCount = virtuals.filter((v) => v.entityId === e.id).length
             const strCount = structures.filter((n) => n.entityId === e.id).length
             return (
-              <Card key={e.id} onClick={() => navigate('/settings/entity/' + e.id)} className="p-4">
-                <div className="flex items-center gap-3">
+              <Link key={e.id} to={'/settings/entity/' + e.id} className="glass-card resource-entity-card">
+                <div className="resource-entity-heading">
                   <Avatar name={e.commercialName} color={e.logoColor} size={44} square icon={<Building2 size={20} />} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-bold text-slate-800">{e.commercialName}</div>
-                    <div className="truncate text-xs text-slate-500">{e.formalName}</div>
+                    <h2 className="resource-item-title">{e.commercialName}</h2>
+                    <div className="resource-item-detail">{e.formalName}</div>
                   </div>
-                  <ChevronRight size={18} className="text-slate-300 rtl:rotate-180" />
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <div className="resource-tags">
                   <Badge tone={st.tone}>{st.text}</Badge>
                   <EntityVerificationBadge entity={e} />
                   <Badge tone="gate">{bl(ORG_TYPE_LABELS[e.orgType], lang)}</Badge>
                   <Badge tone="slate">{bl(LEGAL_TYPE_LABELS[e.legalEntityType], lang)}</Badge>
                 </div>
 
-                <div className="mt-2 font-mono text-[11px] text-gate-700" dir="ltr">
+                <div className="resource-address resource-entity-address" dir="ltr">
                   {e.domain}.{e.orgType}.{e.legalEntityType}
                 </div>
 
-                <div className="mt-3 flex items-center gap-4 text-[11px] font-medium text-slate-500">
-                  <span className="inline-flex items-center gap-1">
-                    <Briefcase size={13} /> {posCount} {t('positions')}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Users size={13} /> {virCount} {t('virtualAccountsMd')}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Layers size={13} /> {strCount}
-                  </span>
+                <dl className="resource-entity-stats">
+                  <div>
+                    <dt><Briefcase size={14} aria-hidden /> {t('positions')}</dt>
+                    <dd>{posCount}</dd>
+                  </div>
+                  <div>
+                    <dt><Users size={14} aria-hidden /> {t('virtualAccountsMd')}</dt>
+                    <dd>{virCount}</dd>
+                  </div>
+                  <div>
+                    <dt><Layers size={14} aria-hidden /> {L('Structure nodes', 'عناصر الهيكل')}</dt>
+                    <dd>{strCount}</dd>
+                  </div>
+                </dl>
+                <div className="resource-entity-footer">
+                  <span>{L('Manage organization', 'إدارة المؤسسة')}</span>
+                  <ChevronRight size={16} className="rtl:rotate-180" aria-hidden />
                 </div>
-              </Card>
+              </Link>
             )
           })}
         </div>

@@ -1,7 +1,8 @@
 import { clsx } from 'clsx'
 import type { ButtonHTMLAttributes, CSSProperties, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
-import { createContext, useContext, useEffect, useRef } from 'react'
+import { createContext, useContext, useEffect, useRef, useId } from 'react'
 import { X, ChevronDown } from 'lucide-react'
+import { createPortal } from 'react-dom'
 
 // A tiny classnames helper so screens don't each re-import clsx.
 export function cx(...args: Parameters<typeof clsx>) {
@@ -11,6 +12,7 @@ export function cx(...args: Parameters<typeof clsx>) {
 // Stack of currently-open Sheets so Escape only dismisses the topmost one
 // (nested sheets must not all close on a single Escape press).
 const sheetStack: symbol[] = []
+let previousBodyOverflow = ''
 
 // ── Button ──────────────────────────────────────────────────────────────────
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle'
@@ -27,7 +29,8 @@ export function Button({
   return (
     <button
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-2xl font-medium transition-all active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
+        'ui-button inline-flex items-center justify-center gap-2 rounded-2xl font-medium transition-all active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
+        'ui-button-' + variant,
         size === 'sm' && 'px-3 py-1.5 text-xs',
         size === 'md' && 'px-4 py-2.5 text-sm',
         size === 'lg' && 'px-5 py-3 text-base',
@@ -51,6 +54,14 @@ export function Card({ className, children, onClick, style }: { className?: stri
   return (
     <div
       onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (event) => {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault()
+          onClick()
+        }
+      } : undefined}
       style={style}
       className={cx(
         'glass-card rounded-3xl',
@@ -145,7 +156,7 @@ export function Chip({
       onClick={onClick}
       aria-pressed={active}
       className={cx(
-        'whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
+        'ui-chip whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
         active ? 'bg-gate-600 text-light shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50',
       )}
     >
@@ -169,7 +180,7 @@ export function Field({ label, hint, children, required }: { label: string; hint
 }
 
 const inputCls =
-  'w-full rounded-2xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-gate-400 focus:bg-white focus:ring-2 focus:ring-gate-100'
+  'ui-input w-full rounded-2xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-gate-400 focus:bg-white focus:ring-2 focus:ring-gate-100'
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(inputCls, props.className)} />
@@ -207,7 +218,7 @@ export function EmptyState({ icon, title, subtitle }: { icon?: ReactNode; title:
 // ── SectionHeader ─────────────────────────────────────────────────────────────
 export function SectionHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <div className="mb-2 flex items-center justify-between px-1">
+    <div className="ui-section-header mb-2 flex items-center justify-between px-1">
       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">{title}</h3>
       {action}
     </div>
@@ -218,67 +229,163 @@ export function SectionHeader({ title, action }: { title: string; action?: React
 const SheetCtx = createContext<{ close: () => void }>({ close: () => {} })
 export const useSheet = () => useContext(SheetCtx)
 
+function DialogFrame({
+  onClose,
+  children,
+  title,
+  sheet = false,
+  className,
+}: {
+  onClose: () => void;
+  children: ReactNode;
+  title?: string;
+  sheet?: boolean;
+  className?: string;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const titleId = useId();
+  useEffect(() => {
+    const id = Symbol("dialog");
+    if (sheetStack.length === 0) {
+      previousBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    sheetStack.push(id);
+    const previous = document.activeElement as HTMLElement | null;
+    const focusable = () =>
+      Array.from(
+        panel.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
+        ) ?? [],
+      ).filter((el) => el.getClientRects().length > 0);
+    const frame = requestAnimationFrame(() => {
+      // A fast pointer/keyboard interaction may already have entered the dialog.
+      // Initial focus must not pull the user out of the field they are editing.
+      if (!panel.current?.contains(document.activeElement))
+        (focusable()[0] ?? panel.current)?.focus();
+    });
+    const keydown = (e: KeyboardEvent) => {
+      if (sheetStack[sheetStack.length - 1] !== id) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (e.key === "Tab") {
+        // Safari may skip buttons in its native Tab order. Move explicitly so
+        // keyboard focus stays inside the dialog in every browser setting.
+        e.preventDefault();
+        const items = focusable().filter((element) => element.tabIndex >= 0);
+        const index = items.indexOf(document.activeElement as HTMLElement);
+        const next = e.shiftKey
+          ? items[index > 0 ? index - 1 : items.length - 1]
+          : items[index >= 0 && index < items.length - 1 ? index + 1 : 0];
+        (next ?? panel.current)?.focus();
+      }
+    };
+    document.addEventListener("keydown", keydown);
+    const viewport = window.visualViewport;
+    const resize = () => {
+      const target = overlay.current;
+      if (!target) return;
+      // Mobile keyboards resize the visual viewport, not always the CSS viewport.
+      // Leave browser pinch zoom alone.
+      const naturalScale = !viewport || Math.abs(viewport.scale - 1) < 0.01;
+      target.style.setProperty('--dialog-height', naturalScale && viewport ? `${viewport.height}px` : '100dvh');
+      target.style.setProperty('--dialog-top', naturalScale && viewport ? `${viewport.offsetTop}px` : '0px');
+    };
+    resize();
+    viewport?.addEventListener('resize', resize);
+    viewport?.addEventListener('scroll', resize);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", keydown);
+      viewport?.removeEventListener('resize', resize);
+      viewport?.removeEventListener('scroll', resize);
+      const index = sheetStack.indexOf(id);
+      if (index >= 0) sheetStack.splice(index, 1);
+      if (sheetStack.length === 0) document.body.style.overflow = previousBodyOverflow;
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  return createPortal(
+    <div ref={overlay} className={cx("ui-dialog-overlay", sheet && "ui-dialog-sheet")}>
+      <div
+        className="ui-dialog-backdrop"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className={cx("ui-dialog-panel", className)}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : "Dialog"}
+      >
+        <div className="ui-dialog-heading">
+          {title && <h2 id={titleId}>{title}</h2>}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="icon-button ms-auto"
+          >
+            <X size={19} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function Sheet({
   open,
   onClose,
   title,
   children,
   footer,
+  className,
 }: {
-  open: boolean
-  onClose: () => void
-  title?: string
-  children: ReactNode
-  footer?: ReactNode
+  open: boolean;
+  onClose: () => void;
+  title?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  className?: string;
 }) {
-  const sheetId = useRef<symbol>()
-  if (!sheetId.current) sheetId.current = Symbol('sheet')
-  useEffect(() => {
-    if (!open) return
-    const id = sheetId.current as symbol
-    sheetStack.push(id)
-    const onKey = (e: KeyboardEvent) => {
-      // Only the topmost open sheet responds to Escape.
-      if (e.key === 'Escape' && sheetStack[sheetStack.length - 1] === id) onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      const i = sheetStack.lastIndexOf(id)
-      if (i >= 0) sheetStack.splice(i, 1)
-    }
-  }, [open, onClose])
-
-  if (!open) return null
+  if (!open) return null;
   return (
     <SheetCtx.Provider value={{ close: onClose }}>
-      <div className="fixed inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center sm:p-6">
-        <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-sm animate-fade-in" onClick={onClose} />
-        <div className="glass-panel relative flex max-h-[92%] w-full flex-col overflow-hidden rounded-t-[2rem] shadow-2xl animate-slide-up sm:max-h-[86vh] sm:w-[min(40rem,92vw)] sm:max-w-none sm:rounded-3xl">
-          <div className="relative flex items-center justify-between px-5 pt-4 pb-2 sm:px-6 sm:pt-5">
-            <div className="mx-auto absolute inset-x-0 top-2 h-1 w-10 rounded-full bg-slate-300/70 sm:hidden" />
-            {title && <h2 className="text-lg font-bold text-slate-800">{title}</h2>}
-            <button onClick={onClose} aria-label="Close" className="ms-auto rounded-full p-1.5 text-slate-400 transition hover:bg-slate-500/10 hover:text-slate-600">
-              <X size={18} />
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto thin-scroll px-5 pb-5 sm:px-6">{children}</div>
-          {footer && <div className="border-t border-slate-200/60 px-5 py-3 sm:px-6">{footer}</div>}
-        </div>
-      </div>
+      <DialogFrame onClose={onClose} title={title} sheet className={className}>
+        <div className="ui-dialog-body thin-scroll">{children}</div>
+        {footer && <div className="ui-dialog-footer">{footer}</div>}
+      </DialogFrame>
     </SheetCtx.Provider>
-  )
+  );
 }
 
-// ── Modal (centered) ─────────────────────────────────────────────────────────
-export function Modal({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
-  if (!open) return null
+export function Modal({
+  open,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-5 sm:p-6">
-      <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-sm animate-fade-in" onClick={onClose} />
-      <div className="glass-panel relative w-full sm:w-[min(32rem,92vw)] max-w-lg max-h-[85vh] overflow-y-auto thin-scroll rounded-3xl p-6 shadow-2xl animate-scale-in">{children}</div>
-    </div>
-  )
+    <DialogFrame onClose={onClose}>
+      <div className="ui-dialog-body thin-scroll">{children}</div>
+    </DialogFrame>
+  );
 }
 
 // ── Toggle ─────────────────────────────────────────────────────────────────────
@@ -333,6 +440,14 @@ export function Row({
   return (
     <div
       onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (event) => {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault()
+          onClick()
+        }
+      } : undefined}
       className={cx(
         'flex items-center gap-3 px-4 py-3',
         onClick && 'cursor-pointer transition-colors hover:bg-slate-50 active:bg-slate-100',

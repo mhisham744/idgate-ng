@@ -21,7 +21,7 @@ const config: CapacitorConfig = {
       // launch screen needs per-platform assets — see CAPACITOR.md.
       launchShowDuration: 0,
       launchAutoHide: true,
-      backgroundColor: '#ffffff',
+      backgroundColor: '#102337',
       showSpinner: false,
     },
   },

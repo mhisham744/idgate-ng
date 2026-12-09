@@ -1,0 +1,125 @@
+/* IDGate — an architectural doorway, ivory lettering, and a warm metal accent. */
+.idgate-brand {
+  --brand-accent: #b59a6a;
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+  max-width: 100%;
+  color: #162b40;
+  line-height: 1;
+  vertical-align: middle;
+}
+.idgate-mark { display: block; width: 52px; height: 52px; flex: 0 0 auto; }
+.idgate-wordmark { font-family: 'Inter', sans-serif; font-size: 36px; font-weight: 450; letter-spacing: -.065em; white-space: nowrap; }
+.idgate-wordmark b { font-weight: 750; }
+.dark .idgate-brand { color: #f5f2eb; --brand-accent: #ceb78d; }
+.idgate-sidebar-brand { padding: 26px 24px 24px; }
+.idgate-brand--sidebar { gap: 8px; }
+.idgate-brand--sidebar .idgate-mark { width: 37px; height: 37px; }
+.idgate-brand--sidebar .idgate-wordmark { font-size: 28px; }
+.idgate-sidebar-descriptor { padding-inline-start: 45px; margin-top: 2px; color: rgb(var(--c-slate-500)); font-size: 10px; letter-spacing: .02em; }
+
+.identity-entry {
+  --entry-ink: #102337;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  padding: max(96px, env(safe-area-inset-top)) max(48px, env(safe-area-inset-right)) max(64px, env(safe-area-inset-bottom)) max(48px, env(safe-area-inset-left));
+  background: #102337;
+  background-image: radial-gradient(ellipse at 5% 100%, #1a364d 0%, transparent 58%);
+}
+.identity-entry::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 24px;
+  border: 1px solid #d4deeb0c;
+  pointer-events: none;
+}
+.identity-entry-language {
+  position: absolute;
+  top: max(32px, env(safe-area-inset-top));
+  inset-inline-end: max(40px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #f5f2eb28;
+  border-radius: 6px;
+  color: #e3e6e8;
+  font-size: 12px;
+  transition: background .15s;
+}
+.identity-entry-language:hover { background: #ffffff0c; }
+.identity-entry-language:focus-visible { outline: 2px solid #ceb78d; outline-offset: 4px; }
+.identity-entry-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: clamp(48px, 7vw, 100px); width: 100%; max-width: 1056px; }
+.identity-entry-intro { min-width: 0; color: #f5f2eb; }
+.idgate-brand--hero, .dark .idgate-brand--hero { color: #f5f2eb; --brand-accent: #ceb78d; gap: 17px; }
+.idgate-brand--hero .idgate-mark { width: 68px; height: 68px; }
+.idgate-brand--hero .idgate-wordmark { font-size: 47px; }
+.identity-entry-statement { margin-top: 50px; }
+.identity-entry-statement h1 { margin: 0; font-size: clamp(44px, 4.5vw, 64px); font-weight: 500; line-height: 1.12; letter-spacing: -.055em; }
+.identity-entry-statement h1 span { color: #ceb78d; }
+.identity-entry-statement p { margin-top: 24px; color: #b4c3cf; font-size: 18px; font-weight: 400; line-height: 1.65; letter-spacing: -.01em; }
+.identity-entry-statement p > span { display: block; }
+.identity-entry-signature { display: flex; align-items: center; gap: 12px; margin-top: 50px; color: #b4c3cf; font-size: 11px; font-weight: 500; letter-spacing: .055em; }
+.identity-entry-signature > span { width: 28px; height: 1px; background: #ceb78d; }
+.identity-entry-panel { min-width: 0; width: 100%; max-width: 464px; }
+.identity-entry-panel > .glass-card { border: 1px solid #f5f2eb30; border-radius: 12px; background: #fafbf9; box-shadow: 0 30px 70px -25px #030c1899; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.dark .identity-entry-panel > .glass-card { background: #182e42; border-color: #f5f2eb26; }
+.identity-entry-welcome { padding: 36px; }
+.identity-entry-eyebrow { display: flex; align-items: center; gap: 14px; color: #5f6b73; font-size: 9px; font-weight: 600; line-height: 1.5; letter-spacing: .12em; }
+.identity-entry-eyebrow > span { height: 1px; flex: 1; background: #c0a77d55; }
+.identity-entry-welcome h2 { margin: 21px 0 14px; color: #162b40; font-size: 26px; font-weight: 600; letter-spacing: -.04em; line-height: 1.3; }
+.identity-entry-description { color: #596b77; font-size: 14px; line-height: 1.8; }
+.identity-entry-actions { display: grid; gap: 10px; margin-top: 28px; }
+.identity-entry-actions > button { min-height: 50px; border-radius: 7px; font-size: 13px; line-height: 1.5; }
+.identity-entry-actions .identity-entry-primary { justify-content: space-between; background: #16344b; box-shadow: none; color: #fff; }
+.identity-entry-actions .identity-entry-primary:hover { background: #24475f; box-shadow: 0 3px 10px #10233715; }
+.identity-entry-actions .identity-entry-secondary { background: transparent; border-color: #dbe1e3; color: #2d495d; }
+.identity-entry-actions .identity-entry-secondary:hover { background: #edf0f0; }
+.identity-entry-note { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e2e6e5; color: #687984; font-size: 11px; line-height: 1.7; }
+.dark .identity-entry-eyebrow, .dark .identity-entry-note { color: #b4c3cf; }
+.dark .identity-entry-welcome h2 { color: #f5f2eb; }
+.dark .identity-entry-description { color: #c1cdd6; }
+.dark .identity-entry-note { border-color: #f5f2eb20; }
+.dark .identity-entry-actions .identity-entry-primary { background: #e8e3d9; color: #162b40; }
+.dark .identity-entry-actions .identity-entry-primary:hover { background: #f5f2eb; }
+.dark .identity-entry-actions .identity-entry-secondary { color: #e2e8ed; border-color: #f5f2eb35; }
+.dark .identity-entry-actions .identity-entry-secondary:hover { background: #f5f2eb0c; }
+[dir='rtl'] .identity-entry-statement h1 { letter-spacing: 0; line-height: 1.5; }
+[dir='rtl'] .identity-entry-eyebrow, [dir='rtl'] .identity-entry-signature { letter-spacing: 0; }
+[dir='rtl'] .identity-entry-welcome h2 { letter-spacing: 0; }
+
+@media (max-width: 800px) {
+  .identity-entry { display: block; padding: max(88px, calc(env(safe-area-inset-top) + 64px)) max(24px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+  .identity-entry::before { display: none; }
+  .identity-entry-language { top: max(20px, env(safe-area-inset-top)); inset-inline-end: max(24px, env(safe-area-inset-right)); }
+  .identity-entry-layout { display: flex; flex-direction: column; gap: 34px; max-width: 464px; margin-inline: auto; align-items: stretch; }
+  .idgate-brand--hero { gap: 12px; }
+  .idgate-brand--hero .idgate-mark { width: 52px; height: 52px; }
+  .idgate-brand--hero .idgate-wordmark { font-size: 39px; }
+  .identity-entry-statement { margin-top: 26px; }
+  .identity-entry-statement h1 { font-size: 42px; line-height: 1.12; }
+  .identity-entry-statement p { font-size: 15px; line-height: 1.6; margin-top: 15px; }
+  .identity-entry-statement p > span { display: inline; }
+  .identity-entry-signature { display: none; }
+  .identity-entry-welcome { padding: 26px; }
+  .identity-entry-welcome h2 { font-size: 24px; margin-top: 17px; }
+  .identity-entry--form .identity-entry-statement { display: none; }
+  .identity-entry--form .identity-entry-layout { gap: 24px; }
+  [dir='rtl'] .identity-entry-statement h1 { line-height: 1.45; }
+}
+@media (max-width: 359px) {
+  .identity-entry { padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right)); }
+  .identity-entry-welcome { padding: 22px; }
+  .identity-entry-welcome h2 { font-size: 22px; }
+  .identity-entry-actions > button { padding-inline: 12px; font-size: 12px; }
+  .identity-entry-statement h1 { font-size: 38px; }
+}

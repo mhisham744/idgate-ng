@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
-import { MessageCircle, Forward, Bookmark, Send, ImagePlus, X, BadgeCheck, ThumbsUp, ThumbsDown, Smile, Frown } from 'lucide-react'
+import { MessageCircle, Forward, Bookmark, Send, ImagePlus, X, BadgeCheck, ThumbsUp, ThumbsDown, Smile, Frown, ArrowUpRight, ChevronDown, WalletCards, Building2, Users, Briefcase, Bell, Mail, CheckCircle2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
 import { actorKey, relativeTime } from '@/lib/identity'
 import { useResolveActor } from '@/components/identity'
-import { PresenceAvatar } from '@/components/AccountSwitcher'
+import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
+import './classic-workspace.css'
 import { useMyInbox } from '@/lib/userScope'
 import { BusinessNewsFeed } from '@/components/BusinessNewsFeed'
 import { LinkCard } from '@/components/LinkCard'
@@ -21,6 +23,7 @@ import {
   Textarea,
   Select,
   EmptyState,
+  Sheet,
 } from '@/ui/primitives'
 
 type Category = Post['category']
@@ -109,6 +112,7 @@ export function Home() {
 
   const posts = useStore((s) => s.posts)
   const active = useStore((s) => s.active)
+  const person = useStore((s) => s.currentNormal())
   const can = useStore((s) => s.can)
   const addPost = useStore((s) => s.addPost)
   const reactPost = useStore((s) => s.reactPost)
@@ -120,6 +124,7 @@ export function Home() {
   const canSend = can('post.send')
   const me = active ? resolve(active) : null
 
+  const [switcherOpen, setSwitcherOpen] = useState(false)
   const [body, setBody] = useState('')
   const [image, setImage] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -152,20 +157,50 @@ export function Home() {
     setImage(null)
   }
 
+  const approvalCount = inbox.incomingContacts.length + inbox.incomingLinks.length
+  const attentionCount = inbox.unreadMessages + inbox.nonReactedNotes.length + approvalCount
+  const dateLabel = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date())
+
   return (
-    <div className="p-4 space-y-4 pb-8">
-      {/* Hero */}
-      <div className="flex items-end justify-between gap-3 px-1 pt-1">
+    <div className="cw-page cw-home">
+      <header className="cw-page-heading cw-home-heading">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-aurora">{t('home')}</h1>
-          <p className="text-[12px] font-medium text-slate-500">
-            {L('Your verified network, live.', 'شبكتك الموثّقة، مباشرة.')}
-          </p>
+          <p className="cw-eyebrow">{dateLabel}</p>
+          <h1>{L('Your day', 'يومك')}{person ? L(', ', '، ') + person.fullName.split(' ')[0] : ''}</h1>
         </div>
-      </div>
+        {me && <button type="button" className="cw-identity" onClick={() => setSwitcherOpen(true)} aria-label={L('Switch identity', 'تبديل الهوية')}>
+          <PresenceAvatar name={me.displayName} color={me.color} size={34} square={me.isVirtual} presence={active ? presenceOf(active) : 'active'} photo={me.photo} />
+          <span><strong>{me.displayName}</strong><small>{me.isVirtual ? L('Organization workspace', 'مساحة عمل الجهة') : L('Personal workspace', 'مساحة العمل الشخصية')}</small></span>
+          <ChevronDown size={16} />
+        </button>}
+      </header>
+
+      <section className="cw-shortcuts" aria-label={L('Quick access', 'وصول سريع')}>
+        <div className="cw-section-heading"><h2>{L('Quick access', 'وصول سريع')}</h2><Link to="/tools">{L('All tools', 'كل الأدوات')}<ArrowUpRight size={15} /></Link></div>
+        <div className="cw-shortcut-grid">
+          {[
+            { to: '/tools/wallet', icon: WalletCards, label: L('Identity wallet', 'محفظة الهوية') },
+            { to: '/settings/entities', icon: Building2, label: L('Organizations', 'المؤسسات') },
+            { to: '/directory', icon: Users, label: L('Your directory', 'دليلك') },
+            { to: '/tools/vacancies', icon: Briefcase, label: L('Opportunities', 'الفرص') },
+          ].map(({ to, icon: Icon, label }) => <Link key={to} to={to}><span><Icon size={21} /></span><strong>{label}</strong><ArrowUpRight size={15} /></Link>)}
+        </div>
+      </section>
+
+      <section className="cw-attention" aria-label={L('Needs your attention', 'يحتاج انتباهك')}>
+        <div className="cw-section-heading"><h2>{L('Needs your attention', 'يحتاج انتباهك')}</h2>{attentionCount === 0 && <span className="cw-caught-up"><CheckCircle2 size={15} />{L('All caught up', 'كل شيء مُنجز')}</span>}</div>
+        <div className="cw-attention-grid">
+          <Link to="/messages"><Mail size={20} /><span><strong>{t('messages')}</strong><small>{L('Unread messages', 'رسائل غير مقروءة')}</small></span><b data-active={inbox.unreadMessages > 0}>{inbox.unreadMessages}</b></Link>
+          <Link to="/notifications"><Bell size={20} /><span><strong>{t('notification')}</strong><small>{L('Awaiting your response', 'بانتظار ردك')}</small></span><b data-active={inbox.nonReactedNotes.length > 0}>{inbox.nonReactedNotes.length}</b></Link>
+          <Link to="/directory"><Users size={20} /><span><strong>{L('Connection requests', 'طلبات التواصل')}</strong><small>{L('Contacts & role links', 'جهات الاتصال وروابط الأدوار')}</small></span><b data-active={approvalCount > 0}>{approvalCount}</b></Link>
+        </div>
+      </section>
+
+      <section className="cw-home-feed">
+      <div className="cw-section-heading"><h2>{L('Your network', 'شبكتك')}</h2><span className="cw-section-caption">{L('Updates from the people you work with', 'تحديثات من الأشخاص الذين تتعامل معهم')}</span></div>
 
       {/* Composer */}
-      <Card className="post-card p-4 sm:p-5">
+      <Card className="post-card cw-feed-compose p-4 sm:p-5">
         <div className="flex items-start gap-3">
           {me && (
             <span className={cx('avatar-ring mt-0.5 shrink-0', me.isVirtual && 'sq')}>
@@ -186,7 +221,7 @@ export function Home() {
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder={t('writePost')}
-              rows={3}
+              rows={2}
               disabled={!canSend}
               className="rounded-2xl border-transparent bg-slate-500/[0.05] ring-1 ring-inset ring-slate-900/[0.06] focus:bg-white focus:ring-gate-200 dark:bg-white/5 dark:ring-white/10 dark:focus:bg-white/10"
             />
@@ -240,7 +275,7 @@ export function Home() {
           subtitle={t('feed')}
         />
       ) : (
-        <div className="space-y-4">
+        <div className="cw-post-list">
           {visible.map((p, i) => (
             <PostCard
               key={p.id}
@@ -255,6 +290,8 @@ export function Home() {
           ))}
         </div>
       )}
+      </section>
+      <AccountSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
     </div>
   )
 }
@@ -326,11 +363,13 @@ function PostCard({
 
   const [open, setOpen] = useState(false)
   const [comment, setComment] = useState('')
+  const [shareOpen, setShareOpen] = useState(false)
+  const addPost = useStore((s) => s.addPost)
 
   const myReaction = meKey ? post.reactionsBy?.[meKey] : undefined
   const saved = meKey ? post.savedBy.includes(meKey) : false
   const canComment = can('post.comment')
-  const canForward = can('post.forward')
+  const canForward = can('post.forward') && can('post.send')
 
   const submitComment = () => {
     const text = comment.trim()
@@ -341,7 +380,7 @@ function PostCard({
 
   return (
     <Card
-      className="post-card p-4 sm:p-5 space-y-3.5 animate-fade-in transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.997]"
+      className="post-card cw-post p-4 sm:p-5 space-y-3.5"
       style={{ animationDelay: `${index * 40}ms` }}
     >
       <div className="flex items-start justify-between gap-3">
@@ -392,7 +431,7 @@ function PostCard({
       )}
 
       {/* Actions */}
-      <div className="mt-1 flex items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl bg-slate-500/[0.04] px-1.5 py-1 ring-1 ring-inset ring-slate-900/5 dark:bg-white/[0.03] dark:ring-white/10">
+      <div className="cw-post-actions">
         <Reactions reactionsBy={post.reactionsBy} mine={myReaction} onReact={onReact} />
         <ActionButton
           active={open}
@@ -403,7 +442,7 @@ function PostCard({
           activeClass="text-gate-700 bg-gate-500/10"
         />
         <ActionButton
-          onClick={() => {}}
+          onClick={() => setShareOpen(true)}
           disabled={!canForward}
           icon={<Forward className="w-4 h-4" aria-hidden />}
           ariaLabel={t('forward')}
@@ -417,6 +456,31 @@ function PostCard({
           activeClass="text-gate-700 bg-gate-500/10"
         />
       </div>
+
+      <Sheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={L('Share with your network', 'شارك مع شبكتك')}
+        footer={<Button full disabled={!canForward} onClick={() => {
+          if (!can('post.forward') || !can('post.send')) return
+          // addPost treats [] as public. A source with an empty audience is
+          // author-only, so preserve that visibility explicitly when sharing it.
+          const audience = post.audience?.length === 0 ? [actorKey(post.author)] : post.audience
+          addPost(ra.displayName + ':\n\n' + post.body, post.category, audience, post.image, post.link)
+          setShareOpen(false)
+        }}>{L('Publish shared post', 'نشر المنشور المشارك')}</Button>}
+      >
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">{L(
+          'Publish a copy with the original author’s name. A post with a limited audience keeps that audience.',
+          'انشر نسخة مع اسم الكاتب الأصلي. يحتفظ المنشور ذو الجمهور المحدد بالجمهور نفسه.',
+        )}</p>
+        <Card className="p-4 space-y-3">
+          <strong className="text-sm text-slate-800">{ra.displayName}</strong>
+          {post.body && <p className="whitespace-pre-wrap text-sm text-slate-700 [overflow-wrap:anywhere]">{post.body}</p>}
+          {post.link && <LinkCard link={post.link} />}
+          {post.image && <img src={post.image} alt={L('Attached image', 'صورة مرفقة')} className="max-h-52 w-full rounded-lg object-contain" />}
+        </Card>
+      </Sheet>
 
       {/* Comments */}
       {open && (
@@ -540,7 +604,7 @@ function Reactions({
     <div
       role="group"
       aria-label={t('reactions')}
-      className="inline-flex items-center gap-0.5 rounded-full bg-slate-500/5 p-0.5 ring-1 ring-inset ring-slate-900/5 dark:bg-white/5 dark:ring-white/10"
+      className="cw-reactions"
     >
       {REACTION_ORDER.map((kind) => {
         const Icon = REACT_ICON[kind]

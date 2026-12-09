@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Building2, Check, Layers, Users, UsersRound, X, Network } from 'lucide-react'
+import { Building2, Check, Layers, Users, UsersRound, X, Network, Search } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { ORG_TYPE_LABELS, LEGAL_TYPE_LABELS, INDUSTRY_LABELS, STRUCTURE_LABELS } from '@/data/reference'
@@ -8,7 +8,8 @@ import { ActorLine, useResolveActor } from '@/components/identity'
 import { useDirectory } from '@/lib/userScope'
 import { GroupMembersSheet } from '@/components/GroupMembers'
 import type { ActorRef, Group, StructureKind } from '@/types'
-import { Avatar, Badge, Button, Card, Chip, EmptyState, Input, SectionHeader } from '@/ui/primitives'
+import { Avatar, Badge, Button, Card, Chip, EmptyState, Input } from '@/ui/primitives'
+import './classic-resources.css'
 
 type Seg = 'orgs' | 'people' | 'groups' | StructureKind
 const STRUCTURE_KINDS: StructureKind[] = ['corporate', 'relation', 'organization', 'geographical']
@@ -51,87 +52,131 @@ export function Directory() {
   const people = dir.people.filter((r) => !query || resolve(r).displayName.toLowerCase().includes(query))
   const groups = dir.groups.filter((g) => !query || g.name.toLowerCase().includes(query))
 
-  const tabs: { key: Seg; label: string }[] = [
-    { key: 'orgs', label: L('Organizations', 'المؤسسات') },
-    { key: 'people', label: L('People', 'الأشخاص') },
-    { key: 'groups', label: t('groups') },
-    ...(isVirtual ? STRUCTURE_KINDS.map((k) => ({ key: k as Seg, label: bl(STRUCTURE_LABELS[k], lang) })) : []),
+  const tabs: { key: Seg; label: string; count: number }[] = [
+    { key: 'orgs', label: L('Organizations', 'المؤسسات'), count: dir.orgs.length },
+    { key: 'people', label: L('People', 'الأشخاص'), count: dir.people.length },
+    { key: 'groups', label: t('groups'), count: dir.groups.length },
+    ...(isVirtual ? STRUCTURE_KINDS.map((k) => ({ key: k as Seg, label: bl(STRUCTURE_LABELS[k], lang), count: dir.structureNodes[k].length })) : []),
   ]
   // Fall back to the first tab if the current segment isn't available (e.g. after
   // switching from a virtual to a normal account, where the structure tabs disappear).
   const activeSeg: Seg = tabs.some((tb) => tb.key === seg) ? seg : 'orgs'
+  const selectedTab = tabs.find((tb) => tb.key === activeSeg)!
+  const structureNodes = STRUCTURE_KINDS.includes(activeSeg as StructureKind)
+    ? dir.structureNodes[activeSeg as StructureKind].filter((n) => !query || n.name.toLowerCase().includes(query))
+    : []
+  const resultCount = activeSeg === 'orgs' ? orgs.length : activeSeg === 'people' ? people.length : activeSeg === 'groups' ? groups.length : structureNodes.length
+  const requestCount = incomingContacts.length + incomingLinks.length
 
   return (
-    <div className="p-4 space-y-4 pb-8">
-      <SectionHeader title={t('directory')} />
+    <div className="resource-page resource-directory">
+      <header className="resource-heading">
+        <div>
+          <h1>{t('directory')}</h1>
+          <p>{L('People, organizations and groups connected to your active identity.', 'الأشخاص والمؤسسات والمجموعات المتصلة بهويتك الحالية.')}</p>
+        </div>
+        <div className="resource-context">
+          <Users size={16} aria-hidden />
+          <span>{resolve(active).displayName}</span>
+        </div>
+      </header>
 
       {/* incoming requests */}
       {(incomingContacts.length > 0 || incomingLinks.length > 0) && (
-        <Card className="p-4 space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">{L('Requests', 'الطلبات')}</h3>
-          {incomingLinks.map((l) => {
-            const v = virtuals.find((x) => x.id === l.virtualId)
-            const e = entities.find((x) => x.id === l.entityId)
-            return (
-              <div key={l.id} className="flex items-center gap-2 rounded-2xl bg-gate-50 px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-xs font-semibold text-slate-700">
-                    {t('linkRequest')}: {v?.positionName}
+        <Card className="resource-requests">
+          <div className="resource-section-heading">
+            <h2>{L('Requests', 'الطلبات')}</h2>
+            <span className="resource-request-count">{requestCount}</span>
+          </div>
+          <div className="resource-request-list">
+            {incomingLinks.map((l) => {
+              const v = virtuals.find((x) => x.id === l.virtualId)
+              const e = entities.find((x) => x.id === l.entityId)
+              return (
+                <div key={l.id} className="resource-request">
+                  <div className="min-w-0 flex-1">
+                    <div className="resource-item-title">
+                      {t('linkRequest')}: {v?.positionName}
+                    </div>
+                    <div className="resource-item-detail">{e?.commercialName}</div>
                   </div>
-                  <div className="truncate text-[11px] text-slate-500">{e?.commercialName}</div>
+                  <div className="resource-request-actions">
+                    <Button size="sm" onClick={() => respondLinkRequest(l.id, 'accepted')}>
+                      <Check size={13} /> {t('accept')}
+                    </Button>
+                    <Button size="sm" variant="subtle" onClick={() => respondLinkRequest(l.id, 'rejected')}>
+                      <X size={13} /> {t('reject')}
+                    </Button>
+                  </div>
                 </div>
-                <Button size="sm" onClick={() => respondLinkRequest(l.id, 'accepted')}>
-                  <Check size={13} /> {t('accept')}
-                </Button>
-                <Button size="sm" variant="subtle" onClick={() => respondLinkRequest(l.id, 'rejected')}>
-                  <X size={13} />
-                </Button>
+              )
+            })}
+            {incomingContacts.map((c) => (
+              <div key={c.id} className="resource-request">
+                <div className="min-w-0 flex-1">
+                  <ActorLine actor={c.from} size={34} />
+                </div>
+                <div className="resource-request-actions">
+                  <Button size="sm" onClick={() => respondContactRequest(c.id, 'accepted')}>
+                    <Check size={13} /> {t('accept')}
+                  </Button>
+                  <Button size="sm" variant="subtle" onClick={() => respondContactRequest(c.id, 'rejected')}>
+                    <X size={13} /> {t('reject')}
+                  </Button>
+                </div>
               </div>
-            )
-          })}
-          {incomingContacts.map((c) => (
-            <div key={c.id} className="flex items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2">
-              <div className="min-w-0 flex-1">
-                <ActorLine actor={c.from} size={34} />
-              </div>
-              <Button size="sm" onClick={() => respondContactRequest(c.id, 'accepted')}>
-                <Check size={13} /> {t('accept')}
-              </Button>
-              <Button size="sm" variant="subtle" onClick={() => respondContactRequest(c.id, 'rejected')}>
-                <X size={13} />
-              </Button>
-            </div>
-          ))}
+            ))}
+          </div>
         </Card>
       )}
 
       {/* tabs + search */}
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 thin-scroll">
-        {tabs.map((tb) => (
-          <Chip key={tb.key} active={activeSeg === tb.key} onClick={() => setSeg(tb.key)}>
-            {tb.label}
-          </Chip>
-        ))}
+      <div className="resource-browse-controls">
+        <div className="resource-tabs resource-tabs-three" role="group" aria-label={t('directory')}>
+          {tabs.slice(0, 3).map((tb) => (
+            <Chip key={tb.key} active={activeSeg === tb.key} onClick={() => setSeg(tb.key)}>
+              <span>{tb.label}</span><span className="resource-tab-count">{tb.count}</span>
+            </Chip>
+          ))}
+        </div>
+        {isVirtual && (
+          <div className="resource-tabs resource-tabs-structures" role="group" aria-label={L('Communication structures', 'هياكل الاتصال')}>
+            {tabs.slice(3).map((tb) => (
+              <Chip key={tb.key} active={activeSeg === tb.key} onClick={() => setSeg(tb.key)}>
+                <span>{tb.label}</span><span className="resource-tab-count">{tb.count}</span>
+              </Chip>
+            ))}
+          </div>
+        )}
       </div>
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} />
+      <div className="resource-toolbar">
+        <div className="resource-section-heading">
+          <h2>{selectedTab.label}</h2>
+          <span className="resource-result-count" aria-live="polite">{resultCount}</span>
+        </div>
+        <div className="resource-search">
+          <Search size={17} aria-hidden />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} aria-label={L('Search directory', 'البحث في الدليل')} />
+        </div>
+      </div>
 
       {activeSeg === 'orgs' && (
-        <div className="space-y-3">
+        <div className="resource-grid">
           {orgs.length === 0 ? (
-            <EmptyState icon={<Building2 size={36} />} title={t('empty')} />
+            <div className="resource-empty"><EmptyState icon={<Building2 size={36} />} title={t('empty')} /></div>
           ) : (
             orgs.map((e) => (
-              <Card key={e.id} className="p-4">
+              <Card key={e.id} className="resource-card">
                 <div className="flex items-center gap-3">
                   <Avatar name={e.commercialName} color={e.logoColor} size={44} square icon={<Building2 size={20} />} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-bold text-slate-800">{e.commercialName}</div>
-                    <div className="truncate font-address text-[11px] text-gate-700" dir="ltr">
+                    <div className="resource-item-title">{e.commercialName}</div>
+                    <div className="resource-address" dir="ltr">
                       {e.domain}.{e.orgType}.{e.legalEntityType}
                     </div>
                   </div>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <div className="resource-tags">
                   <Badge tone="gate">{bl(ORG_TYPE_LABELS[e.orgType], lang)}</Badge>
                   <Badge tone="slate">{bl(LEGAL_TYPE_LABELS[e.legalEntityType], lang)}</Badge>
                   <Badge tone="teal">{bl(INDUSTRY_LABELS[e.mainIndustry], lang)}</Badge>
@@ -143,21 +188,18 @@ export function Directory() {
       )}
 
       {activeSeg === 'people' && (
-        <div className="space-y-2">
+        <div className="resource-grid">
           {people.length === 0 ? (
-            <EmptyState icon={<Users size={36} />} title={t('empty')} />
+            <div className="resource-empty"><EmptyState icon={<Users size={36} />} title={t('empty')} /></div>
           ) : (
             people.map((r) => {
               const origin = dir.peopleOrigin.get(actorKey(r)) ?? 'auto'
               return (
-                <Card key={actorKey(r)} className="p-3.5">
-                  <ActorLine
-                    actor={r}
-                    size={42}
-                    trailing={<Badge tone={origin === 'manual' ? 'gate' : 'teal'}>{origin === 'manual' ? t('connManual') : t('connAuto')}</Badge>}
-                  />
-                  {origin === 'manual' && (
-                    <div className="mt-2 flex justify-end">
+                <Card key={actorKey(r)} className="resource-card resource-person">
+                  <ActorLine actor={r} size={42} />
+                  <div className="resource-card-bottom">
+                    <Badge tone={origin === 'manual' ? 'gate' : 'teal'}>{origin === 'manual' ? t('connManual') : t('connAuto')}</Badge>
+                    {origin === 'manual' && (
                       <Button
                         size="sm"
                         variant="subtle"
@@ -173,8 +215,8 @@ export function Directory() {
                       >
                         <X size={13} /> {t('disconnect')}
                       </Button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </Card>
               )
             })
@@ -183,21 +225,23 @@ export function Directory() {
       )}
 
       {activeSeg === 'groups' && (
-        <div className="space-y-2">
+        <div className="resource-grid">
           {groups.length === 0 ? (
-            <EmptyState icon={<UsersRound size={36} />} title={t('empty')} />
+            <div className="resource-empty"><EmptyState icon={<UsersRound size={36} />} title={t('empty')} /></div>
           ) : (
             groups.map((g) => (
-              <Card key={g.id} className="p-3.5">
+              <Card key={g.id} className="resource-card">
                 <div className="flex items-center gap-2.5">
                   <Avatar name={g.name} color="#0d9488" size={38} square icon={<UsersRound size={16} />} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-slate-800">{g.name}</div>
+                    <div className="resource-item-title">{g.name}</div>
                     {g.positionNames && g.positionNames.length > 0 && (
-                      <div className="truncate text-xs text-slate-500">{g.positionNames.join(', ')}</div>
+                      <div className="resource-item-detail">{g.positionNames.join(', ')}</div>
                     )}
                   </div>
-                  <Button size="sm" variant="subtle" onClick={() => setMembersOf(g)}>
+                </div>
+                <div className="resource-card-bottom resource-card-bottom-end">
+                  <Button size="sm" variant="secondary" onClick={() => setMembersOf(g)}>
                     <Users size={13} /> {L('Members', 'الأعضاء')}
                   </Button>
                 </div>
@@ -209,20 +253,20 @@ export function Directory() {
 
       {STRUCTURE_KINDS.includes(activeSeg as StructureKind) &&
         (() => {
-          const list = dir.structureNodes[activeSeg as StructureKind].filter((n) => !query || n.name.toLowerCase().includes(query))
+          const list = structureNodes
           return (
-            <div className="space-y-2">
+            <div className="resource-grid">
               {list.length === 0 ? (
-                <EmptyState icon={<Layers size={36} />} title={t('empty')} />
+                <div className="resource-empty"><EmptyState icon={<Layers size={36} />} title={t('empty')} /></div>
               ) : (
                 list.map((n) => {
                   const ent = entities.find((e) => e.id === n.entityId)
                   return (
-                    <Card key={n.id} className="flex items-center gap-2.5 p-3.5">
+                    <Card key={n.id} className="resource-card resource-structure">
                       <Avatar name={n.name} color="#4f46e5" size={38} square icon={<Network size={16} />} />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-semibold text-slate-800">{n.name}</div>
-                        <div className="truncate text-xs text-slate-500">
+                        <div className="resource-item-title">{n.name}</div>
+                        <div className="resource-item-detail">
                           {ent?.commercialName} · <span dir="ltr" className="font-mono">{n.code}</span>
                         </div>
                       </div>

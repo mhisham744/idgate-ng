@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLang, bl } from '@/i18n'
 import { Card } from '@/ui/primitives'
+import { Brand } from '@/components/Brand'
 import { STRUCTURE_LABELS } from '@/data/reference'
 import { STRUCTURE_ROOT_CODE } from '@/types'
 import type { StructureKind } from '@/types'
@@ -48,9 +49,10 @@ export function AboutConcept() {
       </button>
 
       {/* Intro */}
-      <Card className="bg-gate-600 p-5 text-light">
-        <div className="text-lg font-bold">{t('appName')}</div>
-        <div className="mt-1 text-sm text-light/90">{t('subtitle')}</div>
+      <Card className="classic-about-brand p-6">
+        <Brand />
+        <h1 className="mt-5">{L('Identity, connected.', 'هويتك. متصلة.')}</h1>
+        <p className="mt-2 text-sm">{t('subtitle')}</p>
       </Card>
 
       {/* 1. Three dimensions */}

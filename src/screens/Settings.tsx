@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang, useI18n } from '@/i18n'
 import { useTheme } from '@/theme'
+import './classic-workspace.css'
 import { ActorLine, useResolveActor } from '@/components/identity'
 import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
 import { actorKey } from '@/lib/identity'
@@ -118,9 +119,13 @@ export function Settings() {
   const pendingApprovals = inbox.incomingContacts.length + inbox.incomingLinks.length
 
   return (
-    <div className="p-4 space-y-4 pb-8">
+    <div className="cw-page cw-settings">
+      <header className="cw-page-heading"><div><p className="cw-eyebrow">{L('YOUR WORKSPACE', 'مساحة عملك')}</p><h1>{t('settings')}</h1><p>{L('Your identity, connections, and preferences.', 'هويتك وعلاقاتك وتفضيلاتك.')}</p></div></header>
+      <div className="cw-settings-grid">
+      <section className="cw-settings-account">
+      <div className="cw-section-heading"><h2>{L('Identity & access', 'الهوية والوصول')}</h2></div>
       {/* Identity header — tap to switch account (personal ↔ virtual identities) */}
-      <Card className="p-1.5">
+      <Card className="cw-settings-identity p-1.5">
         <button
           onClick={() => setSwitcherOpen(true)}
           className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-start transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400"
@@ -141,8 +146,9 @@ export function Settings() {
         </button>
       </Card>
 
+      <div className="cw-section-heading cw-settings-menu-heading"><h2>{L('Workspace & connections', 'مساحة العمل والعلاقات')}</h2></div>
       {/* Navigation */}
-      <Card className="overflow-hidden divide-y divide-slate-100">
+      <Card className="cw-settings-menu overflow-hidden divide-y divide-slate-100">
         <Row
           leading={<User size={20} className="text-gate-600" />}
           title={t('personalMasterData')}
@@ -210,11 +216,12 @@ export function Settings() {
         />
       </Card>
 
+      </section>
       {/* Preferences: language + appearance */}
-      <div className="space-y-2">
-        <SectionHeader title={L('Preferences', 'التفضيلات')} />
-        <Card className="p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+      <section className="cw-settings-preferences">
+        <div className="cw-section-heading"><h2>{L('Preferences', 'التفضيلات')}</h2></div>
+        <Card className="cw-preferences-card p-4 space-y-3">
+          <div className="cw-preference-row flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm text-slate-600">
               <Languages size={18} className="text-slate-400" />
               {t('language')}
@@ -228,7 +235,7 @@ export function Settings() {
               </Chip>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div className="cw-preference-row flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
             <div className="flex items-center gap-2 text-sm text-slate-600">
               {theme === 'dark' ? <Moon size={18} className="text-slate-400" /> : <Sun size={18} className="text-slate-400" />}
               {L('Appearance', 'المظهر')}
@@ -337,10 +344,12 @@ export function Settings() {
             </div>
           </div>
         </Card>
+      </section>
       </div>
 
       {/* Danger zone */}
-      <div className="space-y-2">
+      <div className="cw-settings-session">
+      <section className="space-y-2">
         <SectionHeader title={t('simulation')} />
         <Card className="overflow-hidden">
           <Row
@@ -349,14 +358,15 @@ export function Settings() {
             onClick={() => setConfirmReset(true)}
           />
         </Card>
-      </div>
+      </section>
 
-      <Button variant="secondary" full onClick={logout} className="mt-2">
+      <Button variant="secondary" onClick={logout} className="cw-logout">
         <LogOut size={18} />
         {t('logout')}
       </Button>
 
-      <div className="pt-2 text-center text-[11px] text-slate-400">IDGate · v{__APP_VERSION__}</div>
+      <div className="cw-version">IDGate · v{__APP_VERSION__}</div>
+      </div>
 
       <Modal open={confirmReset} onClose={() => setConfirmReset(false)}>
         <div className="space-y-4">

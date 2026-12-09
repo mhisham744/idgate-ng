@@ -3,16 +3,7 @@ import { persist } from 'zustand/middleware'
 
 export type Theme = 'light' | 'dark'
 
-/** First-launch default: follow the device appearance. Once the person toggles,
- *  the persisted choice wins (persist merges stored state over this initial). */
-function deviceTheme(): Theme {
-  try {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  } catch {
-    return 'light'
-  }
-}
-
+/** New browsers use the light Tide appearance; saved choices still win. */
 interface ThemeStore {
   theme: Theme
   setTheme: (t: Theme) => void
@@ -23,7 +14,7 @@ interface ThemeStore {
 export const useTheme = create<ThemeStore>()(
   persist(
     (set, get) => ({
-      theme: deviceTheme(),
+      theme: 'light',
       setTheme: (theme) => set({ theme }),
       toggle: () => set({ theme: get().theme === 'light' ? 'dark' : 'light' }),
     }),

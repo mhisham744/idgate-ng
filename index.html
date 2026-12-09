@@ -10,7 +10,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#151f42" />
+    <meta name="theme-color" content="#102337" />
     <title>IDGate — Identity Gate</title>
 
     <!-- PWA / Add to Home Screen (iOS + Android). Icons are PNGs (iOS ignores
@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -58,12 +58,12 @@
     </script>
     <script>
       // Apply the appearance before first paint to avoid a flash. Mirror the store:
-      // use the persisted choice if present, else follow the device (prefers-color-scheme).
+      // use the persisted choice if present; first-time visits start in light Tide.
       try {
         var raw = localStorage.getItem('idgate.theme')
         var theme = raw
           ? JSON.parse(raw).state.theme
-          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : 'light'
         if (theme === 'dark') {
           document.documentElement.classList.add('dark')
           var m = document.querySelector('meta[name="theme-color"]')

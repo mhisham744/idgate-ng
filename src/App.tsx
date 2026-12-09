@@ -93,8 +93,8 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
     const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0f172a' : '#151f42')
-  }, [theme])
+    if (meta) meta.setAttribute('content', !onboarded || !normalId ? '#102337' : theme === 'dark' ? '#101a22' : '#f4f7f9')
+  }, [theme, onboarded, normalId])
 
   const signedIn = onboarded && normalId
 

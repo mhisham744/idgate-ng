@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowLeft, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, ScanLine, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
 import { personalAddress, virtualAddress } from '@/lib/identity'
 import { addToWallet, walletEnabled } from '@/lib/wallet'
 import { Button, Card } from '@/ui/primitives'
+import { AccountSwitcher } from '@/components/AccountSwitcher'
+import './classic-workspace.css'
 
 /**
  * The IDGate Code content as a standalone card — the QR badge for an active
@@ -23,6 +25,8 @@ export function IDGateCodeCard() {
   const virtual = useStore((s) => s.virtual)
   const entity = useStore((s) => s.entity)
   const normals = useStore((s) => s.normals)
+  const [adding, setAdding] = useState(false)
+  const [walletErr, setWalletErr] = useState<string | null>(null)
 
   const vc = active?.kind === 'virtual' ? virtual(active.virtualId) : undefined
   const ent = vc ? entity(vc.entityId) : undefined
@@ -37,8 +41,6 @@ export function IDGateCodeCard() {
   const accent = ent!.logoColor
 
   const showWallet = walletEnabled && can('tool.idgatePass')
-  const [adding, setAdding] = useState(false)
-  const [walletErr, setWalletErr] = useState<string | null>(null)
 
   const onAddToWallet = async () => {
     setWalletErr(null)
@@ -99,27 +101,27 @@ export function IDGateCodeCard() {
 
       <div className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
         {host && (
-          <div className="flex items-center justify-between px-5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-2.5">
             <span className="text-slate-500">{t('linkedTo')}</span>
-            <span className="font-semibold text-slate-800">{host.fullName}</span>
+            <span className="min-w-0 break-words font-semibold text-slate-800">{host.fullName}</span>
           </div>
         )}
         {host && (
-          <div className="flex items-center justify-between px-5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-2.5">
             <span className="text-slate-500">{L('Personal account code', 'كود الحساب الشخصي')}</span>
-            <span dir="ltr" className="font-address text-slate-800">{personalAddress(host)}</span>
+            <span dir="ltr" className="min-w-0 break-all font-address text-slate-800">{personalAddress(host)}</span>
           </div>
         )}
         {vc!.positionCode && (
-          <div className="flex items-center justify-between px-5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-2.5">
             <span className="text-slate-500">{L('Position code', 'كود المنصب')}</span>
-            <span dir="ltr" className="font-mono text-slate-800">{vc!.positionCode}</span>
+            <span dir="ltr" className="min-w-0 break-all font-mono text-slate-800">{vc!.positionCode}</span>
           </div>
         )}
         {vc!.additionalCodes && vc!.additionalCodes.length > 0 && (
-          <div className="flex items-center justify-between px-5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-2.5">
             <span className="text-slate-500">{L('Additional codes', 'أكواد إضافية')}</span>
-            <span dir="ltr" className="font-mono text-slate-800">{vc!.additionalCodes.join(', ')}</span>
+            <span dir="ltr" className="min-w-0 break-all font-mono text-slate-800">{vc!.additionalCodes.join(', ')}</span>
           </div>
         )}
       </div>
@@ -130,14 +132,54 @@ export function IDGateCodeCard() {
 export function IDGateCode() {
   const navigate = useNavigate()
   const { t, isRtl } = useLang()
+  const L = (en: string, ar: string) => (isRtl ? ar : en)
+  const active = useStore((s) => s.active)
+  const vc = useStore((s) => active?.kind === 'virtual' ? s.virtual(active.virtualId) : undefined)
+  const ent = useStore((s) => vc ? s.entity(vc.entityId) : undefined)
+  const permitted = useStore((s) => s.can('tool.idgateCode'))
+  const eligible = active?.kind === 'virtual' && vc?.status === 'active' && permitted && !!ent
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+
+  const unavailableReason = active?.kind !== 'virtual'
+    ? L(
+        'IDGate codes identify your organization roles. Switch from your personal account to an active, linked role to view its code.',
+        'تُعرّف أكواد IDGate أدوارك في المؤسسات. انتقل من حسابك الشخصي إلى دور نشط ومرتبط لعرض الكود الخاص به.',
+      )
+    : vc?.status !== 'active'
+      ? L(
+          'This organization role is not active or linked. Choose an active, linked role to display its IDGate code.',
+          'هذا الدور المؤسسي غير نشط أو غير مرتبط. اختر دورًا نشطًا ومرتبطًا لعرض كود IDGate الخاص به.',
+        )
+      : L(
+          'An IDGate code is not available for this role. Switch to an organization identity with permission to display its code.',
+          'كود IDGate غير متاح لهذا الدور. انتقل إلى هوية مؤسسية لديها صلاحية عرض الكود الخاص بها.',
+        )
 
   return (
-    <div className="p-4 space-y-4 pb-8">
-      <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
+    <div className="cw-page cw-idgate">
+      <Button variant="ghost" size="sm" className="mb-4" onClick={() => navigate(-1)}>
         <ArrowLeft size={16} className={isRtl ? 'rotate-180 me-1.5' : 'me-1.5'} />
         {t('back')}
       </Button>
-      <IDGateCodeCard />
+      <header className="cw-page-heading">
+        <div>
+          <p className="cw-eyebrow">{L('IDENTITY & ACCESS', 'الهوية والوصول')}</p>
+          <h1>{t('idgateCode')}</h1>
+          <p>{L('Your organization identity, ready to scan.', 'هويتك المؤسسية، جاهزة للمسح.')}</p>
+        </div>
+        {eligible && <Button variant="secondary" onClick={() => setSwitcherOpen(true)}><ArrowLeftRight size={16} />{L('Switch identity', 'تبديل الهوية')}</Button>}
+      </header>
+      <div className="mx-auto w-full max-w-xl">
+        {eligible ? <IDGateCodeCard /> : (
+          <Card className="cw-idgate-empty flex flex-col items-center px-5 py-9 text-center sm:px-8 sm:py-12">
+            <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gate-50 text-gate-700"><ScanLine size={28} aria-hidden /></div>
+            <h2 className="text-lg font-semibold text-slate-800">{L('Choose an organization identity', 'اختر هوية مؤسسية')}</h2>
+            <p className="mt-2 max-w-sm text-sm leading-relaxed text-slate-500">{unavailableReason}</p>
+            <Button className="mt-6" onClick={() => setSwitcherOpen(true)}><ArrowLeftRight size={16} />{L('Switch identity', 'تبديل الهوية')}</Button>
+          </Card>
+        )}
+      </div>
+      <AccountSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
     </div>
   )
 }

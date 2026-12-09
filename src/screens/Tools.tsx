@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Send, Info, Plus, X as XIcon, Bell, WalletCards, ShieldCheck, FilePlus2, MessageCircle } from 'lucide-react'
+import { ChevronRight, Send, Info, Plus, X as XIcon, Bell, WalletCards, ShieldCheck, FilePlus2, MessageCircle, ArrowUpRight, BarChart3, Vote, Users, Briefcase, Search, FileBadge, FileText, Megaphone, Camera, MapPin, Video, Calculator, ArrowLeftRight, CalendarDays } from 'lucide-react'
+import './classic-workspace.css'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
@@ -31,6 +32,16 @@ import {
 } from '@/data/reference'
 import type { EvalType } from '@/data/reference'
 import type { ActorRef, TransactionKey } from '@/types'
+
+const TOOL_ICONS: Partial<Record<TransactionKey, typeof Info>> = {
+  'tool.valuation': BarChart3, 'tool.voting': Vote, 'tool.election': Users,
+  'tool.createVacancy': Briefcase, 'tool.displayVacancy': Search, 'tool.talentAcquisition': Users,
+  'tool.idgatePass': FileBadge, 'tool.idgateNote': FileText, 'tool.complaint': MessageCircle,
+  'tool.meeting': CalendarDays, 'tool.conference': Users, 'tool.advertising': Megaphone,
+  'tool.publishing': FileText, 'tool.location': MapPin, 'tool.camera': Camera,
+  'tool.videos': Video, 'tool.calculator': Calculator, 'tool.converter': ArrowLeftRight,
+}
+const WORKFLOW_TOOLS: TransactionKey[] = ['tool.createVacancy', 'tool.displayVacancy', 'tool.talentAcquisition']
 
 export function Tools() {
   const { lang, t, isRtl } = useLang()
@@ -74,85 +85,58 @@ export function Tools() {
   const demoDef = demoKey ? toolTx.find((d) => d.key === demoKey) : undefined
 
   return (
-    <div className="p-4 space-y-6 pb-8">
-      {/* IDGate Code — embedded box at the top of the page */}
-      <IDGateCodeCard />
+    <div className="cw-page cw-tools">
+      <header className="cw-page-heading">
+        <div><p className="cw-eyebrow">{L('YOUR WORKSPACE', 'مساحة عملك')}</p><h1>{L('Tools for every role', 'أدوات لكل دور')}</h1><p>{L('Put your identity to work.', 'استفد من هويتك في أعمالك.')}</p></div>
+        {active && <span className="cw-context-label">{resolve(active).displayName}</span>}
+      </header>
 
-      <div className="space-y-2">
-        <SectionHeader title={t('supportingTools')} />
-        <Card className="divide-y divide-slate-100 overflow-hidden">
-          {/* Notification — the moved "Create Notification" composer. */}
-          <Row
-            onClick={() => setCreateOpen(true)}
-            leading={
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                <Bell size={16} />
-              </div>
-            }
-            title={t('notificationTool')}
-            trailing={
-              <ChevronRight size={16} className={cx('text-slate-300', isRtl && 'rotate-180')} />
-            }
-          />
-          {genericToolTx.map((def) => {
-            const allowed = can(def.key)
-            const interactive = INTERACTIVE_TOOLS.includes(def.key)
-            const clickable = interactive ? allowed : true
-            return (
-              <Row
-                key={def.key}
-                onClick={clickable ? () => openTool(def.key) : undefined}
-                className={cx(!clickable && 'opacity-60')}
-                leading={
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                    <Info size={16} />
-                  </div>
-                }
-                title={bl(def.label, lang)}
-                trailing={
-                  <ChevronRight size={16} className={cx('text-slate-300', isRtl && 'rotate-180')} />
-                }
-              />
-            )
-          })}
-        </Card>
-      </div>
+      <section className="cw-tool-trust">
+        <div className="cw-section-heading"><h2>{t('credentialsTrust')}</h2></div>
+        <div className="cw-tool-feature-grid">
+          <button type="button" className="cw-tool-feature cw-tool-wallet" onClick={() => navigate('/tools/wallet')}>
+            <WalletCards size={25} /><span><strong>{t('wallet')}</strong><small>{t('walletDesc')}</small></span><ArrowUpRight size={19} />
+          </button>
+          <button type="button" className="cw-tool-feature" onClick={() => navigate('/tools/verify')}>
+            <ShieldCheck size={25} /><span><strong>{t('verifyWithIdgate')}</strong><small>{t('verifyDesc')}</small></span><ArrowUpRight size={19} />
+          </button>
+          {canIssue && <button type="button" className="cw-tool-feature" onClick={() => setIssueOpen(true)}>
+            <FilePlus2 size={25} /><span><strong>{t('issueCredential')}</strong><small>{t('issueCredentialDesc')}</small></span><ArrowUpRight size={19} />
+          </button>}
+        </div>
+      </section>
 
-      {/* Credentials & Trust (Strategy edition) */}
-      <div className="space-y-2">
-        <SectionHeader title={t('credentialsTrust')} />
-        <Card className="divide-y divide-slate-100 overflow-hidden">
-          <Row
-            onClick={() => navigate('/tools/wallet')}
-            leading={<div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gate-50 text-gate-600"><WalletCards size={16} /></div>}
-            title={t('wallet')}
-            subtitle={t('walletDesc')}
-            trailing={<ChevronRight size={16} className={cx('text-slate-300', isRtl && 'rotate-180')} />}
-          />
-          <Row
-            onClick={() => navigate('/tools/verify')}
-            leading={<div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><ShieldCheck size={16} /></div>}
-            title={t('verifyWithIdgate')}
-            subtitle={t('verifyDesc')}
-            trailing={<ChevronRight size={16} className={cx('text-slate-300', isRtl && 'rotate-180')} />}
-          />
-          {canIssue && (
-            <Row
-              onClick={() => setIssueOpen(true)}
-              leading={<div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600"><FilePlus2 size={16} /></div>}
-              title={t('issueCredential')}
-              subtitle={t('issueCredentialDesc')}
-              trailing={<ChevronRight size={16} className={cx('text-slate-300', isRtl && 'rotate-180')} />}
-            />
-          )}
-          <Row
-            onClick={() => navigate('/tools/whatsapp')}
-            leading={<div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><MessageCircle size={16} /></div>}
-            title={L('WhatsApp test', 'اختبار واتساب')}
-            subtitle={L('Exchange messages with a test WhatsApp agent (Vercel build).', 'تبادل الرسائل مع وكيل واتساب تجريبي (نسخة Vercel).')}
-            trailing={<ChevronRight size={16} className={cx('text-slate-300', isRtl && 'rotate-180')} />}
-          />
-        </Card>
+      <div className="cw-tools-layout">
+        <section className="cw-tools-primary">
+          <div className="cw-section-heading"><h2>{t('supportingTools')}</h2><span className="cw-section-caption">{L('Choose an action', 'اختر إجراءً')}</span></div>
+          <div className="cw-tool-catalog">
+            <button type="button" className="cw-tool-item" onClick={() => setCreateOpen(true)}>
+              <span className="cw-tool-icon"><Bell size={20} /></span><span><strong>{t('notificationTool')}</strong><small>{L('Create an official communication', 'أنشئ تواصلًا رسميًا')}</small></span><ChevronRight size={16} />
+            </button>
+            {genericToolTx.map((def) => {
+              const allowed = can(def.key)
+              const interactive = INTERACTIVE_TOOLS.includes(def.key)
+              const clickable = interactive ? allowed : true
+              const isWorkflow = interactive || WORKFLOW_TOOLS.includes(def.key)
+              const Icon = TOOL_ICONS[def.key] ?? Info
+              return <button type="button" key={def.key} className="cw-tool-item" disabled={!clickable} onClick={() => openTool(def.key)}>
+                <span className="cw-tool-icon"><Icon size={20} /></span>
+                <span><strong>{bl(def.label, lang)}</strong><small>{!clickable ? L('Not available for this role', 'غير متاح لهذا الدور') : isWorkflow ? L('Open tool', 'فتح الأداة') : L('Preview', 'معاينة')}</small></span>
+                <ChevronRight size={16} />
+              </button>
+            })}
+          </div>
+        </section>
+
+        <aside className="cw-tools-secondary">
+          <section>
+            <div className="cw-section-heading"><h2>{L('Connected services', 'الخدمات المتصلة')}</h2></div>
+            <button type="button" className="cw-service-card" onClick={() => navigate('/tools/whatsapp')}>
+              <span className="cw-tool-icon"><MessageCircle size={20} /></span><span><strong>{L('WhatsApp test', 'اختبار واتساب')}</strong><small>{L('Exchange messages with your test agent.', 'تبادل الرسائل مع وكيلك التجريبي.')}</small></span><ArrowUpRight size={17} />
+            </button>
+          </section>
+          {active?.kind === 'virtual' && <section className="cw-tools-identity"><div className="cw-section-heading"><h2>{t('idgateCode')}</h2></div><IDGateCodeCard /></section>}
+        </aside>
       </div>
 
       {/* Demo-only info sheet */}

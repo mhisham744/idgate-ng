@@ -235,7 +235,7 @@ export function EntityManage() {
       </Card>
 
       {/* tab bar */}
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 thin-scroll">
+      <div className="classic-entity-tabs">
         {tabs.map((tb) => (
           <Chip key={tb.key} active={tab === tb.key} onClick={() => setTab(tb.key)}>
             {tb.label} · {tb.n}
@@ -297,7 +297,7 @@ export function EntityManage() {
           {structView === 'chart' && (
             <div className="space-y-3">
               {/* kind selector */}
-              <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 thin-scroll">
+              <div className="classic-entity-tabs">
                 {STRUCTURE_KINDS.map((kind) => (
                   <Chip key={kind} active={chartKind === kind} onClick={() => setChartKind(kind)}>
                     {bl(STRUCTURE_LABELS[kind], lang)}
