@@ -24,6 +24,8 @@ Bug fixes + Concept Note 5/17 (Home) + Concept Note 6/17 (Messages).
 - **Create-organization flow:** the draft and step live in the URL, so reload and "Continue setup" resume the same draft. The chosen Administrator also survives a resume. Step edits are saved, and drafts can be discarded. The authorization-profile step and the Administrator position were fixed, and secondary hosts' communication areas now count.
 - **Shared virtual entities:** a virtual entity held by several people shows each person **their own** identity in the identity list, addresses, presence and authored items (posts, messages, notification actions, contact requests).
 
+- **Breadcrumb:** the “IDGate” crumb in the top bar links back to Overview.
+
 **Concept Note 5/17 — Home**
 - **Search name**: a new mandatory field after Surname, in master data and registration. Posts are signed with it.
 - **Internal code** format: `First.Surname@IDGate.<nationality code><12 digits>`, with a separate counter per nationality. Legacy codes are upgraded automatically.
@@ -58,6 +60,7 @@ Bug fixes + Concept Note 5/17 (Home) + Concept Note 6/17 (Messages).
   - The subject appears once as the title and never changes.
   - Each message shows the sender address, date and time, then To → Cc → Bcc, then the body.
   - Bcc is visible to the sender only.
+- **Labels sidebar:** label names stay on one line (full name on hover). Rename/delete appear on hover or keyboard focus on desktop and stay visible on touch screens.
 - **Advanced search order:** From, To, Subject, From date / To date, Has the words. It applies to Drafts too.
 
 Note: inline strings that exist only in English and Arabic fall back to English when the UI language is French or German.

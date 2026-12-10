@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Home, MessageSquare, Bell, Wrench, Settings, ChevronDown, Globe, Sun, Moon, Menu, Search, Building2, UsersRound, WalletCards, BriefcaseBusiness, ArrowUpRight } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, useI18n } from '@/i18n'
@@ -165,7 +165,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="classic-topbar">
           <div className="classic-breadcrumb">
             <button type="button" className="classic-icon-button classic-mobile-menu" aria-label={L('Open navigation', 'فتح التنقل') + (requests ? L(` (${requests} connection requests)`, ` (${requests} طلبات تواصل)`) : '')} onClick={() => setMenuOpen(true)}><Menu size={20} />{requests > 0 && <span className="classic-menu-dot" aria-hidden />}</button>
-            <span className="classic-breadcrumb-parent">IDGate<span>/</span></span><strong>{pageName}</strong>
+            <span className="classic-breadcrumb-parent"><Link to="/home" className="classic-breadcrumb-home" aria-label={L('IDGate — go to Overview', 'IDGate — الانتقال إلى نظرة عامة')}>IDGate</Link><span aria-hidden>/</span></span><strong>{pageName}</strong>
           </div>
           <div className="classic-topbar-actions">
             <button type="button" className="classic-search-button" aria-label={L('Search workspace', 'بحث في مساحة العمل')} onClick={() => { setQuery(''); setSearchOpen(true) }}><Search size={17} /><span>{L('Find a page', 'ابحث عن صفحة')}</span><kbd>⌘ K</kbd></button>

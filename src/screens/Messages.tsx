@@ -692,7 +692,7 @@ function FolderButton({
       className={cx('classic-mail-folder', active && 'classic-mail-folder-active')}
     >
       <Icon size={16} className="shrink-0" />
-      <span className="classic-mail-folder-name">{label}</span>
+      <span className="classic-mail-folder-name" title={label}>{label}</span>
       {badge != null && <span className={cx('classic-mail-folder-count', unread && 'classic-mail-folder-count-unread')}>{badge}</span>}
     </button>
   )

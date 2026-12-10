@@ -172,6 +172,9 @@ button:focus-visible, a:focus-visible, [role='button']:focus-visible { outline: 
 .classic-breadcrumb strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .classic-breadcrumb-parent { display: inline-flex; gap: 18px; color: var(--muted); }
 .classic-breadcrumb-parent > span { color: rgb(var(--c-slate-300)); }
+.classic-breadcrumb-home { color: inherit; border-radius: 4px; transition: color .15s; }
+.classic-breadcrumb-home:hover { color: rgb(var(--c-gate-700)); text-decoration: underline; text-underline-offset: 3px; }
+.classic-breadcrumb-home:focus-visible { outline: 2px solid rgb(var(--c-gate-400)); outline-offset: 2px; }
 .classic-icon-button { position: relative; display: flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; color: var(--muted); border-radius: 7px; }
 .classic-icon-button:hover { background: rgb(var(--c-slate-50)); }
 .classic-search-button { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 11px; min-height: 36px; }

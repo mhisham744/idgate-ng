@@ -21,10 +21,20 @@
 .classic-mail-labels[open] > summary > svg:last-child { transform: rotate(180deg); }
 .classic-mail-label-list { min-width: 0; }
 .classic-mail-new-label { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 8px 10px; color: rgb(var(--c-gate-700)); font-size: 11px; font-weight: 600; }
-.classic-mail-label-row { display: flex; align-items: center; min-width: 0; }
-.classic-mail-label-row > .classic-mail-folder { flex: 1; width: auto; padding-inline-end: 4px; font-size: 11px; }
+.classic-mail-label-row { position: relative; display: flex; align-items: center; min-width: 0; }
+.classic-mail-label-row > .classic-mail-folder { flex: 1; width: auto; min-width: 0; font-size: 12px; }
+/* Label names stay on one line (full name in the tooltip). */
+.classic-mail-label-row .classic-mail-folder-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.classic-mail-label-row .classic-mail-folder-count { margin-inline-start: 6px; }
 .classic-mail-label-actions { display: flex; align-items: center; flex-shrink: 0; }
-.classic-mail-label-actions > button { display: flex; align-items: center; justify-content: center; width: 26px; min-height: 32px; color: var(--muted); }
+.classic-mail-label-actions > button { display: flex; align-items: center; justify-content: center; width: 28px; min-height: 32px; border-radius: 6px; color: var(--muted); }
+.classic-mail-label-actions > button:hover { background: rgb(var(--c-slate-100)); color: var(--ink); }
+/* Pointer devices: rename/delete appear on hover or keyboard focus, overlaid at the row end so the name keeps its width. */
+@media (hover: hover) and (pointer: fine) {
+  .classic-mail-label-actions { position: absolute; inset-block: 0; inset-inline-end: 4px; padding-inline-start: 18px; opacity: 0; pointer-events: none; background: linear-gradient(to var(--fade-dir, right), transparent, var(--surface) 16px); transition: opacity .12s; }
+  [dir='rtl'] .classic-mail-label-actions { --fade-dir: left; }
+  .classic-mail-label-row:hover .classic-mail-label-actions, .classic-mail-label-row:focus-within .classic-mail-label-actions { opacity: 1; pointer-events: auto; }
+}
 .classic-mail-main { min-width: 0; }
 .classic-mail-section-heading { display: flex; align-items: center; gap: 10px; min-height: 59px; padding: 17px 22px; border-bottom: 1px solid var(--line); }
 .classic-mail-section-heading h2 { min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 650; color: var(--ink); }
@@ -278,4 +288,12 @@
   .classic-mail-advanced-dates { grid-template-columns: minmax(0, 1fr); }
   .classic-mail-msg { padding: 12px; }
   .classic-mail-thread-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .classic-mail-label-row:has(.classic-mail-folder-active) .classic-mail-label-actions { background: linear-gradient(to var(--fade-dir, right), transparent, rgb(var(--c-gate-50)) 16px); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .classic-mail-label-row:hover > .classic-mail-folder:not(.classic-mail-folder-active) { background: rgb(var(--c-slate-50)); color: var(--ink); }
+  .classic-mail-label-row:hover:not(:has(.classic-mail-folder-active)) .classic-mail-label-actions { background: linear-gradient(to var(--fade-dir, right), transparent, rgb(var(--c-slate-50)) 16px); }
+  .classic-mail-label-actions { border-start-end-radius: 7px; border-end-end-radius: 7px; inset-inline-end: 0; padding-inline-end: 4px; }
 }
