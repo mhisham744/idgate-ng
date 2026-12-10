@@ -255,7 +255,8 @@ interface State extends AppData {
   /** Mark a message read by the given identity (defaults to the active account). */
   markRead: (messageId: string, as?: ActorRef) => void
   /** Toggle the active account's star on a message. */
-  toggleStarMessage: (messageId: string) => void
+  /** Toggle (or force with `on`) the star for the in-scope identities; `as` = identity to star as. */
+  toggleStarMessage: (messageId: string, as?: ActorRef, on?: boolean) => void
   /** Replace the set of labels a message is filed under. */
   setMessageLabels: (messageId: string, labelIds: string[]) => void
 
@@ -438,6 +439,13 @@ interface State extends AppData {
 const seed = buildSeed()
 
 /** De-duplicate a list of actor refs by their stable key, preserving order. */
+/** The identity keys that count as "me" under the Unified-inbox setting (mirrors useInboxScopeKeys). */
+function scopeKeysOf(get: () => State): string[] {
+  const st = get()
+  if (st.inboxScope() === 'unified') return st.myActorKeys()
+  return st.active ? [actorKey(st.active)] : []
+}
+
 function dedupeRefs(refs: ActorRef[]): ActorRef[] {
   const seen = new Set<string>()
   const out: ActorRef[] = []
@@ -561,7 +569,11 @@ export const useStore = create<State>()(
         return (normalId && newsFeedByNormal[normalId]) || DEFAULT_NEWS_PREFS
       },
       presenceOf: (ref) => {
-        const normalId = ref.kind === 'normal' ? ref.normalId : ref.hostNormalId ?? get().virtual(ref.virtualId)?.linkedNormalId
+        const me = get().normalId
+        const normalId =
+          ref.kind === 'normal'
+            ? ref.normalId
+            : ref.hostNormalId ?? (me && get().isHostOf(ref.virtualId, me) ? me : get().virtual(ref.virtualId)?.linkedNormalId)
         return (normalId && get().presenceByNormal[normalId]) || 'active'
       },
       entity: (id) => get().entities.find((e) => e.id === id),
@@ -890,13 +902,24 @@ export const useStore = create<State>()(
         if (!p) return
         // Only the creator (any identity the signed-in person acts through) may delete.
         if (!get().myActorKeys().includes(actorKey(p.author))) return
-        set((s) => ({ posts: s.posts.filter((x) => x.id !== postId) }))
+        // Shares of this post keep the sharer's own comment, but the original's content is removed.
+        set((s) => ({
+          posts: s.posts
+            .filter((x) => x.id !== postId)
+            .map((x) =>
+              x.sharedFrom?.postId === postId
+                ? { ...x, sharedFrom: { ...x.sharedFrom, body: '', image: undefined, link: undefined, removed: true } }
+                : x,
+            ),
+        }))
       },
       sharePost: (postId, comment) => {
         const src = get().posts.find((x) => x.id === postId)
         if (!src) return
         // Sharing a share embeds the ORIGINAL post, not a chain of wrappers.
-        const original = src.sharedFrom ?? { postId: src.id, author: src.author, body: src.body, image: src.image, link: src.link, createdAt: src.createdAt }
+        // The image is NOT copied (binaries stay off persistence/sync) — the embed reads it from the live original.
+        const original = src.sharedFrom ?? { postId: src.id, author: src.author, body: src.body, link: src.link, createdAt: src.createdAt }
+        if (original.removed) return
         // A restricted post stays restricted when re-shared.
         get().addPost(comment.trim(), src.category, src.audience && src.audience.length ? src.audience : undefined, undefined, undefined, original)
       },
@@ -997,7 +1020,7 @@ export const useStore = create<State>()(
         const msg: Message = {
           id: uid('m'),
           threadId: uid('t'),
-          from,
+          from: get().stamp(from),
           to: dedupeRefs(to),
           subject,
           body,
@@ -1050,10 +1073,11 @@ export const useStore = create<State>()(
       restoreMessage: (messageId, as) => {
         const who = as ?? get().active
         if (!who) return
-        const k = actorKey(who)
+        // Clear every in-scope key (deleted() matches any of them), not just one.
+        const ks = new Set([actorKey(who), ...scopeKeysOf(get)])
         set((s) => ({
           messages: s.messages.map((m) =>
-            m.id === messageId ? { ...m, deletedBy: (m.deletedBy ?? []).filter((x) => x !== k) } : m,
+            m.id === messageId ? { ...m, deletedBy: (m.deletedBy ?? []).filter((x) => !ks.has(x)) } : m,
           ),
         }))
       },
@@ -1078,9 +1102,9 @@ export const useStore = create<State>()(
       markUnread: (messageId, as) => {
         const who = as ?? get().active
         if (!who) return
-        const k = actorKey(who)
+        const ks = new Set([actorKey(who), ...scopeKeysOf(get)])
         set((s) => ({
-          messages: s.messages.map((m) => (m.id === messageId ? { ...m, readBy: m.readBy.filter((x) => x !== k) } : m)),
+          messages: s.messages.map((m) => (m.id === messageId ? { ...m, readBy: m.readBy.filter((x) => !ks.has(x)) } : m)),
         }))
       },
       moveMessage: (messageId, labelId) => {
@@ -1108,15 +1132,19 @@ export const useStore = create<State>()(
           ),
         }))
       },
-      toggleStarMessage: (messageId) => {
-        const { active } = get()
-        if (!active) return
-        const k = actorKey(active)
+      toggleStarMessage: (messageId, as, on) => {
+        const who = as ?? get().active
+        if (!who) return
+        const k = actorKey(who)
+        const ks = new Set([k, ...scopeKeysOf(get)])
         set((s) => ({
           messages: s.messages.map((m) => {
             if (m.id !== messageId) return m
-            const starred = (m.starredBy ?? []).includes(k)
-            return { ...m, starredBy: starred ? (m.starredBy ?? []).filter((x) => x !== k) : [...(m.starredBy ?? []), k] }
+            // Starred = starred by ANY in-scope identity; unstarring clears all of them.
+            const starred = (m.starredBy ?? []).some((x) => ks.has(x))
+            const next = on ?? !starred
+            const rest = (m.starredBy ?? []).filter((x) => !ks.has(x))
+            return { ...m, starredBy: next ? [...rest, k] : rest }
           }),
         }))
       },
@@ -1379,7 +1407,7 @@ export const useStore = create<State>()(
             const entry = {
               id: uid('nte'),
               at,
-              by: active as ActorRef,
+              by: get().stamp(active as ActorRef),
               type: 'message' as const,
               text: text.trim(),
               readBy: [actorKey(active)],
@@ -1402,7 +1430,7 @@ export const useStore = create<State>()(
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: active as ActorRef,
+              by: get().stamp(active as ActorRef),
               type: 'system' as const,
               text: 'edited',
               readBy: [actorKey(active)],
@@ -1433,7 +1461,7 @@ export const useStore = create<State>()(
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: active as ActorRef,
+              by: get().stamp(active as ActorRef),
               type: 'system' as const,
               text: 'frozen',
               readBy: [actorKey(active)],
@@ -1458,7 +1486,7 @@ export const useStore = create<State>()(
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: active as ActorRef,
+              by: get().stamp(active as ActorRef),
               type: 'system' as const,
               text: 'unfrozen',
               readBy: [actorKey(active)],
@@ -1483,7 +1511,7 @@ export const useStore = create<State>()(
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: active as ActorRef,
+              by: get().stamp(active as ActorRef),
               type: 'system' as const,
               text: 'cancelled',
               readBy: [actorKey(active)],
@@ -1538,7 +1566,7 @@ export const useStore = create<State>()(
                     accept: (n.votes?.accept ?? 0) + (choice === 'accept' ? 1 : 0),
                     reject: (n.votes?.reject ?? 0) + (choice === 'reject' ? 1 : 0),
                   },
-                  history: [...n.history, { at: new Date().toISOString(), by: active as ActorRef, action: `vote:${choice}` }],
+                  history: [...n.history, { at: new Date().toISOString(), by: get().stamp(active as ActorRef), action: `vote:${choice}` }],
                 }
               : n,
           ),
@@ -1653,7 +1681,7 @@ export const useStore = create<State>()(
         if (!active) return
         const cr: ContactRequest = {
           id: uid('cr'),
-          from: active as ActorRef,
+          from: get().stamp(active as ActorRef),
           to,
           status: 'pending',
           createdAt: new Date().toISOString(),
@@ -2263,7 +2291,7 @@ export const useStore = create<State>()(
             out = { ...out, career: { ...out.career, cv: (({ dataUrl: _d, ...meta }) => meta)(out.career.cv) } }
           return out
         }),
-        posts: state.posts.map((p) => (p.image ? { ...p, image: undefined } : p)),
+        posts: state.posts.map((p) => (p.image || p.sharedFrom?.image ? { ...p, image: undefined, sharedFrom: p.sharedFrom && { ...p.sharedFrom, image: undefined } } : p)),
         drafts: state.drafts.map((d) =>
           d.attachments ? { ...d, attachments: d.attachments.map(({ dataUrl: _drop, ...meta }) => meta) } : d,
         ),

@@ -120,18 +120,21 @@ export function EntityWizard() {
   const [legalType, setLegalType] = useState<LegalEntityType | ''>(resumeEnt?.legalEntityType ?? '')
   const [industry, setIndustry] = useState<Industry | ''>(resumeEnt?.mainIndustry ?? '')
   const [country, setCountry] = useState<Country | ''>(resumeEnt?.countryOfRegistration ?? '')
-  const [adminNId, setAdminNId] = useState('')
+  // The chosen Administrator is mirrored in the URL (?admin=) so resuming at step 7/8 keeps it;
+  // the three lookup fields are re-filled from that person so the match still holds.
+  const resumeAdmin = resumeEnt ? normals.find((n) => n.id === params.get('admin')) : undefined
+  const [adminNId, setAdminNId] = useState(resumeAdmin?.id ?? '')
   // Administrator lookup fields live here (not in AdminStep) so Back/Next keeps them.
-  const [adminFullName, setAdminFullName] = useState('')
-  const [adminCode, setAdminCode] = useState('')
-  const [adminMobile, setAdminMobile] = useState('')
+  const [adminFullName, setAdminFullName] = useState(resumeAdmin?.fullName ?? '')
+  const [adminCode, setAdminCode] = useState(resumeAdmin?.internalCode ?? '')
+  const [adminMobile, setAdminMobile] = useState(resumeAdmin?.contacts?.mobile ?? '')
 
   // Mirror the draft id + step into the URL (replace, so Back still leaves the wizard).
   useEffect(() => {
     if (!entityId) return
-    if (params.get('draft') === entityId && params.get('step') === String(step)) return
-    setParams({ draft: entityId, step: String(step) }, { replace: true })
-  }, [entityId, step, params, setParams])
+    if (params.get('draft') === entityId && params.get('step') === String(step) && (params.get('admin') ?? '') === adminNId) return
+    setParams(adminNId ? { draft: entityId, step: String(step), admin: adminNId } : { draft: entityId, step: String(step) }, { replace: true })
+  }, [entityId, step, adminNId, params, setParams])
 
   const ent = entityId ? entities.find((e) => e.id === entityId) : undefined
 
@@ -149,7 +152,11 @@ export function EntityWizard() {
   // Communication areas the creator may pick: ones they created, or areas of orgs
   // their virtual accounts already belong to.
   const visibleAreas = useMemo(() => {
-    const myEntityIds = new Set(virtuals.filter((v) => v.linkedNormalId === normalId).map((v) => v.entityId))
+    const myEntityIds = new Set(
+      virtuals
+        .filter((v) => v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active'))
+        .map((v) => v.entityId),
+    )
     const myAreaIds = new Set(
       entities.filter((e) => myEntityIds.has(e.id)).map((e) => e.communicationAreaId).filter(Boolean) as string[],
     )

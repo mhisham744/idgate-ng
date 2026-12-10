@@ -9,7 +9,7 @@ import { useResolveActor } from '@/components/identity'
 import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
 import { StatusBar } from '@/components/StatusBar'
 import { actorKey } from '@/lib/identity'
-import { useInboxScopeKeys } from '@/lib/userScope'
+import { useInboxScopeKeys, isUnreadFor } from '@/lib/userScope'
 import { VerificationBadge } from '@/components/VerificationBadge'
 import { Brand } from '@/components/Brand'
 
@@ -98,15 +98,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const messages = useStore((s) => s.messages)
   const notifications = useStore((s) => s.notifications)
   const keys = useInboxScopeKeys()
-  const unreadMsgs = messages.filter(
-    (m) =>
-      !keys.has(actorKey(m.from)) &&
-      !m.readBy.some((k) => keys.has(k)) &&
-      !(m.deletedBy ?? []).some((k) => keys.has(k)) &&
-      (m.to.some((a) => keys.has(actorKey(a))) ||
-        (m.cc ?? []).some((a) => keys.has(actorKey(a))) ||
-        (m.bcc ?? []).some((a) => keys.has(actorKey(a)))),
-  ).length
+  const nowMs = Date.now()
+  const unreadMsgs = messages.filter((m) => isUnreadFor(m, keys, nowMs)).length
   const pendingNotes = notifications.filter(
     (n) =>
       !n.cancelled &&

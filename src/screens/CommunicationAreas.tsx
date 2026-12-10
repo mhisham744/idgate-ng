@@ -29,7 +29,11 @@ export function CommunicationAreas() {
 
   // Visible areas: created by me, or the area of an org one of my virtuals belongs to.
   const visibleAreas = useMemo(() => {
-    const myEntityIds = new Set(virtuals.filter((v) => v.linkedNormalId === normalId).map((v) => v.entityId))
+    const myEntityIds = new Set(
+      virtuals
+        .filter((v) => v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active'))
+        .map((v) => v.entityId),
+    )
     const myAreaIds = new Set(
       entities.filter((e) => myEntityIds.has(e.id)).map((e) => e.communicationAreaId).filter(Boolean) as string[],
     )

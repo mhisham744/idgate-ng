@@ -483,7 +483,8 @@ export interface Post {
    *  (author, directory connections, followers — see `postReaches`). */
   audience?: string[]
   /** "Share now" re-post: the original post being shared (rendered as an embedded card). */
-  sharedFrom?: { postId: string; author: ActorRef; body: string; image?: string; link?: PostLink; createdAt: string }
+  /** The original post embedded in a share. `removed` = its creator deleted it (content cleared). */
+  sharedFrom?: { postId: string; author: ActorRef; body: string; image?: string; link?: PostLink; createdAt: string; removed?: boolean }
   /** @deprecated legacy single-heart counter — migrated into `reactionsBy`. */
   reactions?: number
   /** @deprecated legacy heart reactors — migrated into `reactionsBy`. */

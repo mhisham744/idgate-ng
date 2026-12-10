@@ -34,6 +34,21 @@ export interface MyInbox {
 }
 
 /** A scheduled message is delivered once its time arrives (until then only its sender sees it). */
+/**
+ * One unread rule for every counter (sidebar, Home, Messages): delivered, received by one of `keys`
+ * from someone else (my personal account → my own virtual counts), not read / trashed / purged by them.
+ */
+export function isUnreadFor(m: Message, keys: Set<string>, now = Date.now()): boolean {
+  if (!isDelivered(m, now)) return false
+  const fk = actorKey(m.from)
+  const received = [...m.to, ...(m.cc ?? []), ...(m.bcc ?? [])].some((r) => keys.has(actorKey(r)) && actorKey(r) !== fk)
+  if (!received) return false
+  if (m.readBy.some((k) => keys.has(k))) return false
+  if ((m.deletedBy ?? []).some((k) => keys.has(k))) return false
+  if ((m.purgedBy ?? []).some((k) => keys.has(k))) return false
+  return true
+}
+
 export function isDelivered(m: Message, now = Date.now()): boolean {
   return !m.scheduledAt || new Date(m.scheduledAt).getTime() <= now
 }
@@ -107,17 +122,8 @@ export function useMyInbox(): MyInbox {
     if (scope === 'unified') myActorKeys().forEach((k) => keys.add(k))
     else if (active) keys.add(actorKey(active))
 
-    const addressedToMe = (m: Message) =>
-      anyKey(m.to, keys) || anyKey(m.cc, keys) || anyKey(m.bcc, keys)
     const now = Date.now()
-    const unreadMessages = messages.filter(
-      (m) =>
-        isDelivered(m, now) &&
-        addressedToMe(m) &&
-        !keys.has(actorKey(m.from)) &&
-        !m.readBy.some((k) => keys.has(k)) &&
-        !(m.deletedBy ?? []).some((k) => keys.has(k)),
-    ).length
+    const unreadMessages = messages.filter((m) => isUnreadFor(m, keys, now)).length
 
     const nonReactedNotes: Notification[] = []
     const senderPending: Notification[] = []
@@ -185,8 +191,10 @@ export interface Directory {
  * The active account's Directory. Drives the Directory screen AND gates who can
  * receive posts/messages/notifications/tools (only accounts in the directory).
  */
-export function useDirectory(): Directory {
-  const active = useStore((s) => s.active)
+/** `as` = view the directory as this identity (e.g. the composer's From), default the active account. */
+export function useDirectory(as?: ActorRef | null): Directory {
+  const storeActive = useStore((s) => s.active)
+  const active = as ?? storeActive
   const normalId = useStore((s) => s.normalId)
   const entities = useStore((s) => s.entities)
   const virtuals = useStore((s) => s.virtuals)
@@ -285,9 +293,10 @@ export function useDirectory(): Directory {
  * directory people as options, plus pickerGroups = real groups ++ structure-node
  * pseudo-groups (id `node:<nodeId>`). expandGroup resolves either kind to refs.
  */
-export function useRecipientSources() {
-  const dir = useDirectory()
-  const active = useStore((s) => s.active)
+export function useRecipientSources(as?: ActorRef | null) {
+  const dir = useDirectory(as)
+  const storeActive = useStore((s) => s.active)
+  const active = as ?? storeActive
   const groupRecipients = useStore((s) => s.groupRecipients)
   const nodeRecipients = useStore((s) => s.nodeRecipients)
   const { lang } = useLang()
@@ -375,11 +384,12 @@ export function useFeed(): Post[] {
 // ─────────────────────────────────────────────────────────────────────────────
 const normAddr = (x: string) => x.trim().toLowerCase().replace(/\s+/g, '')
 
-export function useAddressResolver(): (text: string) => import('@/components/RecipientPicker').AddressLookup {
+export function useAddressResolver(as?: ActorRef | null): (text: string) => import('@/components/RecipientPicker').AddressLookup {
   const normals = useStore((s) => s.normals)
   const virtuals = useStore((s) => s.virtuals)
   const entities = useStore((s) => s.entities)
-  const active = useStore((s) => s.active)
+  const storeActive = useStore((s) => s.active)
+  const active = as ?? storeActive
   const canCommunicate = useStore((s) => s.canCommunicate)
   const { isRtl } = useLang()
 

@@ -36,6 +36,12 @@ const L2 = (isRtl: boolean, en: string, ar: string) => (isRtl ? ar : en)
 type ComposeState = { mode: ComposeMode; source?: Message; me: ActorRef; draft?: Draft }
 
 /** Mailbox folders. Label folders are encoded as `label:<id>`. */
+/** Local calendar day (YYYY-MM-DD) of an ISO timestamp — matches <input type="date"> values. */
+const localDay = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 type Folder = 'inbox' | 'sent' | 'starred' | 'scheduled' | 'drafts' | 'trash' | `label:${string}`
 
 type Thread = { threadId: string; msgs: Message[]; latest: Message; subject: string }
@@ -152,7 +158,12 @@ export function Messages() {
   const isStarred = (m: Message) => (m.starredBy ?? []).some((k) => keys.has(k))
   /** A message I can see at all: I sent it, or it was delivered to me — and I haven't purged it. */
   const visible = (m: Message) => !purged(m) && (fromMe(m) || (toMe(m) && !pending(m)))
-  const receivedUnread = (m: Message) => toMe(m) && !fromMe(m) && !pending(m) && !isRead(m) && !deleted(m)
+  /** Received by one of my identities from someone else — incl. my personal account writing to my own virtual (unified scope). */
+  const receivedByMe = (m: Message) => {
+    const fk = actorKey(m.from)
+    return [...m.to, ...(m.cc ?? []), ...(m.bcc ?? [])].some((r) => keys.has(actorKey(r)) && actorKey(r) !== fk)
+  }
+  const receivedUnread = (m: Message) => receivedByMe(m) && !pending(m) && !isRead(m) && !deleted(m)
 
   const myDrafts = useMemo(
     () => drafts.filter((d) => keys.has(actorKey(d.owner))).slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -163,7 +174,7 @@ export function Messages() {
     if (!visible(m)) return false
     switch (f) {
       case 'inbox':
-        return toMe(m) && !fromMe(m) && !deleted(m) && !labeled(m)
+        return receivedByMe(m) && !deleted(m) && !labeled(m)
       case 'sent':
         return fromMe(m) && !pending(m) && !deleted(m) && !labeled(m)
       case 'scheduled':
@@ -206,6 +217,16 @@ export function Messages() {
 
   const folderThreads = useMemo(() => threadsFor(folder), [messages, keys, folder, myLabels, now]) // eslint-disable-line react-hooks/exhaustive-deps
   const inboxUnread = useMemo(() => messages.filter((m) => inFolder(m, 'inbox') && receivedUnread(m)).length, [messages, keys, myLabels, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Unread received mail per label (moved mail leaves the Inbox but still needs a visible unread cue).
+  const labelUnread = useMemo(() => {
+    const out = new Map<string, number>()
+    for (const m of messages) {
+      if (!visible(m) || !receivedUnread(m)) continue
+      for (const id of myLabelOf(m)) out.set(id, (out.get(id) ?? 0) + 1)
+    }
+    return out
+  }, [messages, keys, myLabels, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  const labeledUnread = useMemo(() => messages.filter((m) => visible(m) && receivedUnread(m) && labeled(m)).length, [messages, keys, myLabels, now]) // eslint-disable-line react-hooks/exhaustive-deps
   const scheduledCount = useMemo(() => messages.filter((m) => inFolder(m, 'scheduled')).length, [messages, keys, now]) // eslint-disable-line react-hooks/exhaustive-deps
   const trashCount = useMemo(() => threadsFor('trash').length, [messages, keys, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -225,7 +246,7 @@ export function Messages() {
     return info.displayName.toLowerCase().includes(q) || (info.address ?? '').toLowerCase().includes(q)
   }
   const msgMatches = (m: Message, subject: string): boolean => {
-    const day = sentAt(m).slice(0, 10)
+    const day = localDay(sentAt(m))
     if (qSub && !subject.toLowerCase().includes(qSub)) return false
     if (aSub && !subject.toLowerCase().includes(aSub)) return false
     if (aFrom && !actorMatches(m.from, aFrom)) return false
@@ -238,9 +259,17 @@ export function Messages() {
   const visibleThreads = folderThreads.filter(
     (th) => (!searchActive || th.msgs.some((m) => msgMatches(m, th.subject))) && (!unreadOnly || th.msgs.some(receivedUnread)),
   )
-  const visibleDrafts = myDrafts.filter(
-    (d) => (!qSub || d.subject.toLowerCase().includes(qSub)) && (!aWords || d.body.toLowerCase().includes(aWords)),
-  )
+  const visibleDrafts = myDrafts.filter((d) => {
+    const day = localDay(d.updatedAt)
+    if (qSub && !d.subject.toLowerCase().includes(qSub)) return false
+    if (aSub && !d.subject.toLowerCase().includes(aSub)) return false
+    if (aFrom && !actorMatches(d.owner, aFrom)) return false
+    if (aTo && ![...d.to, ...(d.cc ?? []), ...(d.bcc ?? [])].some((r) => actorMatches(r, aTo))) return false
+    if (aWords && !aWords.split(/\s+/).every((w) => d.body.toLowerCase().includes(w) || d.subject.toLowerCase().includes(w))) return false
+    if (fDateFrom && day < fDateFrom) return false
+    if (fDateTo && day > fDateTo) return false
+    return true
+  })
 
   const otherParty = (m: Message): ActorRef => {
     if (!fromMe(m)) return m.from
@@ -272,7 +301,8 @@ export function Messages() {
 
   // ── thread-level actions ─────────────────────────────────────────────────────
   const deleteThread = (th: Thread) => {
-    th.msgs.forEach((m) => deleteMessage(m.id, ownedParticipant(m)))
+    // My still-pending scheduled replies are cancelled outright — trashing them must not let them auto-send later.
+    th.msgs.forEach((m) => (fromMe(m) && pending(m) ? cancelScheduled(m.id) : deleteMessage(m.id, ownedParticipant(m))))
     setOpenThread(null)
     setToast(L('Moved to Trash.', 'نُقلت إلى سلة المحذوفات.'))
   }
@@ -287,7 +317,7 @@ export function Messages() {
     setToast(L('Deleted permanently.', 'حُذفت نهائيًا.'))
   }
   const markThreadUnread = (th: Thread) => {
-    const received = th.msgs.filter((m) => toMe(m) && !fromMe(m))
+    const received = th.msgs.filter(receivedByMe)
     const target = received[received.length - 1] ?? th.latest
     markUnread(target.id, ownedParticipant(target))
     setOpenThread(null)
@@ -342,7 +372,14 @@ export function Messages() {
       <header className="classic-communication-heading">
         <div>
           <h1>{t('messages')}</h1>
-          <p>{inboxUnread ? L(`${inboxUnread} unread in your inbox`, `${inboxUnread} رسائل غير مقروءة في الوارد`) : L('No unread messages', 'لا توجد رسائل غير مقروءة')}</p>
+          <p>
+            {inboxUnread || labeledUnread
+              ? [
+                  inboxUnread ? L(`${inboxUnread} unread in your inbox`, `${inboxUnread} غير مقروءة في الوارد`) : '',
+                  labeledUnread ? L(`${labeledUnread} unread in labels`, `${labeledUnread} غير مقروءة في التصنيفات`) : '',
+                ].filter(Boolean).join(' · ')
+              : L('No unread messages', 'لا توجد رسائل غير مقروءة')}
+          </p>
         </div>
         <Button onClick={() => startCompose('new')}>
           <Plus size={16} /> {t('newMessage')}
@@ -375,7 +412,7 @@ export function Messages() {
                 const key: Folder = `label:${label.id}`
                 return (
                   <div key={label.id} className="classic-mail-label-row">
-                    <FolderButton icon={Tag} label={label.name} depth={depth} active={folder === key} onClick={() => setFolder(key)} />
+                    <FolderButton icon={Tag} label={label.name} depth={depth} active={folder === key} badge={labelUnread.get(label.id) || undefined} unread onClick={() => setFolder(key)} />
                     <div className="classic-mail-label-actions">
                       <button type="button" onClick={() => setLabelModal({ mode: 'rename', label })} aria-label={L('Rename', 'إعادة تسمية')}>
                         <Pencil size={12} />
@@ -518,7 +555,7 @@ export function Messages() {
                     {scheduled ? (
                       <button type="button" onClick={() => { cancelScheduled(th.latest.id); setToast(L('Scheduled message deleted.', 'حُذفت الرسالة المجدولة.')) }} className="classic-mail-row-action classic-mail-delete" aria-label={L('Delete scheduled message', 'حذف الرسالة المجدولة')} title={L('Delete', 'حذف')}><Trash2 size={16} /></button>
                     ) : folder !== 'trash' ? (
-                      <button type="button" onClick={() => toggleStarMessage(th.latest.id)} className={cx('classic-mail-row-action', starred && 'classic-mail-starred')} aria-label={starred ? t('unstar') : t('star')}><Star size={16} fill={starred ? 'currentColor' : 'none'} /></button>
+                      <button type="button" onClick={() => { const on = !starred; th.msgs.forEach((m) => { if (on ? m.id === th.latest.id : isStarred(m)) toggleStarMessage(m.id, ownedParticipant(m), on) }) }} className={cx('classic-mail-row-action', starred && 'classic-mail-starred')} aria-label={starred ? t('unstar') : t('star')}><Star size={16} fill={starred ? 'currentColor' : 'none'} /></button>
                     ) : null}
                   </div>
                 )
@@ -546,7 +583,7 @@ export function Messages() {
           onPurge={() => purgeThread(activeThread)}
           onMarkUnread={() => markThreadUnread(activeThread)}
           onCancelScheduled={(id) => { cancelScheduled(id); setOpenThread(null); setToast(L('Scheduled message deleted.', 'حُذفت الرسالة المجدولة.')) }}
-          onToggleStar={(id) => toggleStarMessage(id)}
+          onToggleStar={(id) => { const m = messages.find((x) => x.id === id); toggleStarMessage(id, m ? ownedParticipant(m) : undefined) }}
           isStarred={isStarred}
           canReply={can('msg.reply')}
           canReplyAll={can('msg.replyAll')}

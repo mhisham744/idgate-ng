@@ -246,7 +246,7 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
       {/* Forward → choose Share now / Message */}
       <Sheet open={forwardOpen} onClose={() => setForwardOpen(false)} title={t('forward')}>
         <div className="grid gap-2 py-1">
-          <button type="button" disabled={!canShare} onClick={() => { setForwardOpen(false); setShareNote(''); setShareOpen(true) }} className="cw-forward-option">
+          <button type="button" disabled={!canShare || !!original?.removed} onClick={() => { setForwardOpen(false); setShareNote(''); setShareOpen(true) }} className="cw-forward-option">
             <Repeat2 size={20} />
             <span><strong>{L('Share now', 'مشاركة الآن')}</strong><small>{L('Re-post it from your account, with your own comment.', 'أعد نشره من حسابك مع تعليقك.')}</small></span>
           </button>
@@ -269,7 +269,7 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
       >
         <div className="space-y-3">
           <Textarea autoFocus rows={3} value={shareNote} onChange={(e) => setShareNote(e.target.value)} placeholder={L('Add a comment (optional)…', 'أضف تعليقًا (اختياري)…')} />
-          <EmbeddedPost source={original ?? { postId: post.id, author: post.author, body: post.body, image: post.image, link: post.link, createdAt: post.createdAt }} />
+          <EmbeddedPost source={original ?? { postId: post.id, author: post.author, body: post.body, link: post.link, createdAt: post.createdAt }} />
           {post.audience && post.audience.length > 0 && (
             <p className="text-[11px] text-slate-500">{L('This post has a limited audience; your share keeps the same audience.', 'لهذا المنشور جمهور محدود؛ وتحتفظ مشاركتك بنفس الجمهور.')}</p>
           )}
@@ -306,7 +306,13 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
 function EmbeddedPost({ source }: { source: NonNullable<Post['sharedFrom']> }) {
   const { lang, isRtl } = useLang()
   const identity = useIdentityLine()
+  // Image comes from the live original (binaries are never copied into shares).
+  const live = useStore((s) => s.posts.find((p) => p.id === source.postId))
   const { r, line } = identity(source.author)
+  if (source.removed) {
+    return <div className="cw-embedded-post cw-embedded-removed">{isRtl ? 'حذف صاحب المنشور الأصلي هذا المنشور.' : 'The original post was deleted by its creator.'}</div>
+  }
+  const image = source.image ?? live?.image
   return (
     <div className="cw-embedded-post">
       <div className="flex items-center gap-2 min-w-0">
@@ -318,7 +324,7 @@ function EmbeddedPost({ source }: { source: NonNullable<Post['sharedFrom']> }) {
       </div>
       {source.body && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 [overflow-wrap:anywhere]"><Linkify text={source.body} /></p>}
       {source.link && <div className="mt-2"><LinkCard link={source.link} /></div>}
-      {source.image && <img src={source.image} alt={isRtl ? 'صورة مرفقة' : 'Attached image'} className="mt-2 max-h-56 w-full rounded-xl object-cover" />}
+      {image && <img src={image} alt={isRtl ? 'صورة مرفقة' : 'Attached image'} className="mt-2 max-h-56 w-full rounded-xl object-cover" />}
     </div>
   )
 }

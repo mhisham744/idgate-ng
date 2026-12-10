@@ -31,7 +31,10 @@ export function MyEntities() {
   // Administrator account yet, so its management page is unreachable — resume the
   // wizard instead (Settings › Organizations › Continue setup).
   const resumable = (e: LegalEntity) =>
-    e.status === 'draft' && e.adminNormalId === normalId && !virtuals.some((v) => v.entityId === e.id && v.positionName === 'Administrator')
+    e.status === 'draft' &&
+    e.adminNormalId === normalId &&
+    // Only an ACTIVE, linked Administrator account makes the management page reachable.
+    !virtuals.some((v) => v.entityId === e.id && v.positionName === 'Administrator' && v.status === 'active' && !!v.linkedNormalId)
 
   const statusOf = (e: LegalEntity): { text: string; tone: 'green' | 'amber' | 'red' } => {
     if (e.status === 'active') return { text: t('entityStatusActive'), tone: 'green' }

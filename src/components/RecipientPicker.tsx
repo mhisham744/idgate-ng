@@ -72,7 +72,13 @@ export function RecipientPicker({
   const inputId = useId()
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useState('')
+  const [query, setQueryState] = useState('')
+  // Mirror of `query` that updates synchronously — onBlur right after a Tab/Enter pick must see ''.
+  const queryRef = useRef('')
+  const setQuery = (v: string) => {
+    queryRef.current = v
+    setQueryState(v)
+  }
   const [focused, setFocused] = useState(false)
   const [highlight, setHighlight] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -145,6 +151,23 @@ export function RecipientPicker({
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Cmd/Ctrl+Enter belongs to the composer (send). Commit what is typed first is impossible in the
+    // same event (the send closure holds the old chips), so block the send while text is pending.
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      if (typing) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (showList && total) pick(hi)
+        else if (!commitTyped()) setError((prev) => prev ?? L('No matching account in your directory.', 'لا يوجد حساب مطابق في دليلك.'))
+      }
+      return
+    }
+    if (e.key === 'Tab' && typing) {
+      // Accept the highlighted suggestion (or typed address); focus then moves on normally.
+      if (showList && total) pick(hi)
+      else commitTyped()
+      return
+    }
     if (e.key === 'ArrowDown' && showList && total) {
       e.preventDefault()
       setHighlight((h) => (h + 1) % total)
@@ -155,7 +178,7 @@ export function RecipientPicker({
       if (!typing) return
       e.preventDefault()
       if (showList && total) pick(hi)
-      else if (!commitTyped() && !resolveAddress) setError(L('No matching account in your directory.', 'لا يوجد حساب مطابق في دليلك.'))
+      else if (!commitTyped()) setError((prev) => prev ?? L('No matching account in your directory.', 'لا يوجد حساب مطابق في دليلك.'))
     } else if (e.key === 'Backspace' && !query) {
       if (refs.length) removeRef(actorKey(refs[refs.length - 1]))
       else if (groupIds.length) removeGroup(groupIds[groupIds.length - 1])
@@ -213,12 +236,21 @@ export function RecipientPicker({
       onFocus={() => setFocused(true)}
       onBlur={() => {
         setFocused(false)
-        if (typing && resolveAddress) {
-          const res = resolveAddress(query.trim())
+        const pendingText = queryRef.current.trim()
+        if (pendingText && resolveAddress) {
+          const res = resolveAddress(pendingText)
           if (res && 'ref' in res && !exclude?.has(actorKey(res.ref))) {
             if (!selectedKeys.has(actorKey(res.ref))) onChangeRefs([...refs, res.ref])
             setQuery('')
+          } else if (res && 'ref' in res) {
+            setError(isRtl ? 'هذا المستلم مضاف بالفعل في حقل آخر.' : 'This recipient is already added in another field.')
+          } else if (res && 'error' in res) {
+            setError(res.error)
+          } else {
+            setError(L('Not added — pick a suggestion or type a full address.', 'لم يُضف — اختر اقتراحًا أو اكتب عنوانًا كاملًا.'))
           }
+        } else if (pendingText) {
+          setError(L('Not added — pick a suggestion from the list.', 'لم يُضف — اختر اقتراحًا من القائمة.'))
         }
       }}
       onKeyDown={onKeyDown}
@@ -235,6 +267,7 @@ export function RecipientPicker({
             key={`g:${it.g.id}`}
             type="button"
             role="option"
+            tabIndex={-1}
             aria-selected={i === hi}
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => setHighlight(i)}
@@ -250,6 +283,7 @@ export function RecipientPicker({
             key={`p:${actorKey(it.r)}`}
             type="button"
             role="option"
+            tabIndex={-1}
             aria-selected={i === hi}
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => setHighlight(i)}
@@ -265,6 +299,7 @@ export function RecipientPicker({
         <button
           type="button"
           role="option"
+          tabIndex={-1}
           aria-selected={hi === items.length}
           onMouseDown={(e) => e.preventDefault()}
           onMouseEnter={() => setHighlight(items.length)}

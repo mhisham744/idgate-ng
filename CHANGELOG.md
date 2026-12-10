@@ -15,6 +15,52 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.4.0 — 2026-12-10
+Bug fixes + Concept Note 5/17 (Home) + Concept Note 6/17 (Messages).
+
+**Bug fixes**
+- **Unified inbox → Home feed:** the Unified-inbox setting now scopes the Home feed too. On, you see the posts of your personal account and the virtual accounts you hold. Off, each account (personal or virtual) sees only its own posts.
+- **New-message window rebuilt:** inline From/To/Cc/Bcc rows. Suggestions appear only after you start typing. Keyboard support (arrows, Enter, Tab, comma/semicolon, Backspace). No duplicates across fields. Locked subject on replies/forwards. Close guard (Keep editing / Discard / Save draft). Cmd/Ctrl+Enter sends.
+- **Create-organization flow:** the draft and step live in the URL, so reload and "Continue setup" resume the same draft. The chosen Administrator also survives a resume. Step edits are saved, and drafts can be discarded. The authorization-profile step and the Administrator position were fixed, and secondary hosts' communication areas now count.
+- **Shared virtual entities:** a virtual entity held by several people shows each person **their own** identity in the identity list, addresses, presence and authored items (posts, messages, notification actions, contact requests).
+
+**Concept Note 5/17 — Home**
+- **Search name**: a new mandatory field after Surname, in master data and registration. Posts are signed with it.
+- **Internal code** format: `First.Surname@IDGate.<nationality code><12 digits>`, with a separate counter per nationality. Legacy codes are upgraded automatically.
+- **Posts:**
+  - Creator-only **delete**. The post disappears for everyone, including inside re-shares.
+  - The sender identity is shown once.
+  - **Save** stores the post in the new **Settings › Post Store**.
+  - **Forward** offers **Share now** (re-post with an optional comment) or **Message** (send it through Messages).
+  - **Reply** works at comment level.
+- **Home title** matches the other page titles. A new **Follow** search at the top right finds personal accounts with Follow Me on, by search name.
+- **Settings › Preferences:**
+  - Language drop list: العربية / English / Français / Deutsch.
+  - Appearance drop list: Light / Dark.
+  - Unified inbox.
+  - **Follow Me**.
+- **Settings › Information, News & Reports:** contains **Business News** (renamed), For this identity / All business, and the Information, News and Reports source lists.
+- **Directory:** **Followers** and **Followed** tabs with counters, Unfollow, Remove follower and Follow back. Structure tabs show the virtual entity's own node plus the level below.
+
+**Concept Note 6/17 — Messages**
+- **Folders:**
+  - Inbox holds received mail only; Sent holds sent mail only.
+  - New **Scheduled** folder (after Starred) and **Trash** folder (after Drafts).
+  - Labels show unread counts, and moving a conversation to a label removes it from its old place.
+- **Unread only** filter under the search field.
+- **Message actions:** Delete (to Trash), Restore, Delete forever, **Mark as unread**, **Move**. **Schedule send** works with quick picks or an exact date and time. A pending scheduled message can be deleted, and it stays hidden from recipients until it is due.
+- **Recipients:**
+  - People (personal or virtual), groups and structure nodes.
+  - External accounts by typing their exact internal code or full virtual address.
+  - Duplicates are removed across To, Cc, Bcc, groups and nodes.
+- **Thread layout:**
+  - The subject appears once as the title and never changes.
+  - Each message shows the sender address, date and time, then To → Cc → Bcc, then the body.
+  - Bcc is visible to the sender only.
+- **Advanced search order:** From, To, Subject, From date / To date, Has the words. It applies to Drafts too.
+
+Note: inline strings that exist only in English and Arabic fall back to English when the UI language is French or German.
+
 ## v1.3.0 — 2026-11-16
 Concept Note 4/11 — Directory & Groups rework.
 - **Directory › People:** every entry is now classified **Auto** (added automatically via a shared communication area) or **Manual** (added via a contact request). Manual contacts get a **Disconnect** action that ends the connection on both sides and sends an automated no-reply notice; Auto virtuals drop off the list when they are unlinked, blocked, or deactivated.

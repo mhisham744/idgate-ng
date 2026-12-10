@@ -209,3 +209,4 @@
   .cw-comment-meta .cw-reactions-compact button { min-height: 30px; }
 }
 [dir='rtl'] .cw-home-heading h1 { letter-spacing: 0; }
+.cw-embedded-removed { color: var(--muted); font-size: 12px; font-style: italic; }

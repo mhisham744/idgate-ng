@@ -73,8 +73,9 @@ export function MessageComposer({
   const { t, lang, isRtl } = useLang()
   const L = (en: string, ar: string) => (isRtl ? ar : en)
   const resolve = useResolveActor()
-  const resolveAddress = useAddressResolver()
-  const { options, pickerGroups, expandGroup } = useRecipientSources()
+  // Directory, groups/nodes and address checks are those of the identity this message is sent FROM.
+  const resolveAddress = useAddressResolver(me)
+  const { options, pickerGroups, expandGroup } = useRecipientSources(me)
   const can = useStore((s) => s.can)
   const messages = useStore((s) => s.messages)
   const sendMessage = useStore((s) => s.sendMessage)
@@ -166,8 +167,9 @@ export function MessageComposer({
   if (scheduleTime && scheduleTime.getTime() <= Date.now()) problems.push(L('Pick a future time to schedule.', 'اختر وقتًا مستقبليًا للجدولة.'))
   const valid = problems.length === 0
 
+  const sameRefs = (a: ActorRef[], b: ActorRef[]) => a.map(actorKey).sort().join('|') === b.map(actorKey).sort().join('|')
   const dirty =
-    toRefs.length !== seed.to.length || ccRefs.length !== seed.cc.length || bccRefs.length !== seed.bcc.length ||
+    !sameRefs(toRefs, seed.to) || !sameRefs(ccRefs, seed.cc) || !sameRefs(bccRefs, seed.bcc) ||
     toGroups.length + ccGroups.length + bccGroups.length > 0 || subject !== seed.subject || body !== seed.body ||
     attachments.length !== (draft?.attachments?.length ?? 0)
   const canSaveDraft = canDraft && (unique > 0 || !!subject.trim() || !!body.trim() || attachments.length > 0)
