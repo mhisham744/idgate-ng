@@ -1,14 +1,12 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import '@/classic-communications.css'
 import {
   Plus,
   Send as SendIcon,
-  X,
   Reply,
   ReplyAll,
   Forward as ForwardIcon,
   Trash2,
-  Paperclip,
   Search,
   FileText,
   Inbox as InboxIcon,
@@ -18,57 +16,29 @@ import {
   Pencil,
   SlidersHorizontal,
   ChevronDown,
+  CalendarClock,
+  MailOpen,
+  RotateCcw,
+  XCircle,
 } from 'lucide-react'
 import { useStore } from '@/store'
-import { useInboxScopeKeys, useRecipientSources } from '@/lib/userScope'
+import { isDelivered, sentAt, useInboxScopeKeys } from '@/lib/userScope'
 import { useLang } from '@/i18n'
-import { actorKey, relativeTime, uid } from '@/lib/identity'
-import { useResolveActor, ActorLine } from '@/components/identity'
-import { RecipientPicker } from '@/components/RecipientPicker'
-import type { PickerGroup } from '@/components/RecipientPicker'
-import {
-  Badge,
-  Avatar,
-  Button,
-  Field,
-  Input,
-  Select,
-  Textarea,
-  EmptyState,
-  Modal,
-  Sheet,
-  cx,
-} from '@/ui/primitives'
-import type { ActorRef, ActiveAccount, AttachmentMeta, Draft, Label, Message } from '@/types'
+import { actorKey, relativeTime } from '@/lib/identity'
+import { useResolveActor } from '@/components/identity'
+import { MessageComposer, formatDateTime } from '@/components/MessageComposer'
+import type { ComposeMode } from '@/components/MessageComposer'
+import { Badge, Avatar, Button, Field, Input, Select, EmptyState, Modal, Sheet, Toggle, cx } from '@/ui/primitives'
+import type { ActorRef, AttachmentMeta, Draft, Label, Message } from '@/types'
 
-// Small bilingual inline helper for labels without an i18n key.
-const L = (isRtl: boolean, en: string, ar: string) => (isRtl ? ar : en)
+const L2 = (isRtl: boolean, en: string, ar: string) => (isRtl ? ar : en)
 
-type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward'
 type ComposeState = { mode: ComposeMode; source?: Message; me: ActorRef; draft?: Draft }
 
 /** Mailbox folders. Label folders are encoded as `label:<id>`. */
-type Folder = 'inbox' | 'sent' | 'starred' | 'drafts' | `label:${string}`
+type Folder = 'inbox' | 'sent' | 'starred' | 'scheduled' | 'drafts' | 'trash' | `label:${string}`
 
-/** ActiveAccount and ActorRef share the same shape — treat the active account as a ref. */
-function activeRef(a: ActiveAccount): ActorRef {
-  return a
-}
-
-function dedupe(refs: ActorRef[]): ActorRef[] {
-  const seen = new Set<string>()
-  const out: ActorRef[] = []
-  refs.forEach((r) => {
-    const k = actorKey(r)
-    if (!seen.has(k)) {
-      seen.add(k)
-      out.push(r)
-    }
-  })
-  return out
-}
-
-const dedupeIds = (ids: string[]): string[] => [...new Set(ids)]
+type Thread = { threadId: string; msgs: Message[]; latest: Message; subject: string }
 
 function humanSize(n: number): string {
   if (n < 1024) return `${n} B`
@@ -87,7 +57,6 @@ function flattenLabels(labels: Label[]): { label: Label; depth: number }[] {
     labels.filter((c) => c.parentId === l.id).forEach((c) => walk(c, depth + 1))
   }
   labels.filter((l) => !l.parentId || !labels.some((p) => p.id === l.parentId)).forEach((r) => walk(r, 0))
-  // Safety net for any label not reached above.
   labels.forEach((l) => walk(l, 0))
   return out
 }
@@ -110,6 +79,7 @@ function labelAndDescendants(labels: Label[], id: string): Set<string> {
 
 export function Messages() {
   const { t, lang, isRtl } = useLang()
+  const L = (en: string, ar: string) => L2(isRtl, en, ar)
   const resolve = useResolveActor()
 
   const active = useStore((s) => s.active)
@@ -117,11 +87,14 @@ export function Messages() {
   const messages = useStore((s) => s.messages)
   const drafts = useStore((s) => s.drafts)
   const labels = useStore((s) => s.labels)
-  const groupRecipients = useStore((s) => s.groupRecipients)
   const markRead = useStore((s) => s.markRead)
+  const markUnread = useStore((s) => s.markUnread)
   const deleteMessage = useStore((s) => s.deleteMessage)
+  const restoreMessage = useStore((s) => s.restoreMessage)
+  const purgeMessage = useStore((s) => s.purgeMessage)
+  const cancelScheduled = useStore((s) => s.cancelScheduled)
   const toggleStarMessage = useStore((s) => s.toggleStarMessage)
-  const setMessageLabels = useStore((s) => s.setMessageLabels)
+  const moveMessage = useStore((s) => s.moveMessage)
   const addLabel = useStore((s) => s.addLabel)
   const renameLabel = useStore((s) => s.renameLabel)
   const removeLabel = useStore((s) => s.removeLabel)
@@ -131,143 +104,160 @@ export function Messages() {
   const [folder, setFolder] = useState<Folder>('inbox')
   const [openThread, setOpenThread] = useState<string | null>(null)
   const [compose, setCompose] = useState<ComposeState | null>(null)
-  const [moveMsg, setMoveMsg] = useState<Message | null>(null)
-  const [labelModal, setLabelModal] = useState<
-    { mode: 'create'; assignTo?: Message } | { mode: 'rename'; label: Label } | null
-  >(null)
+  const [moveThread, setMoveThread] = useState<Thread | null>(null)
+  const [labelModal, setLabelModal] = useState<{ mode: 'create'; assignTo?: Thread } | { mode: 'rename'; label: Label } | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
 
-  // Simple + advanced search.
+  // Search: simple subject search + advanced (From / To / Subject / dates / words).
   const [query, setQuery] = useState('')
+  const [unreadOnly, setUnreadOnly] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [fFrom, setFFrom] = useState('')
   const [fTo, setFTo] = useState('')
   const [fSubject, setFSubject] = useState('')
-  const [fDate, setFDate] = useState('')
   const [fDateFrom, setFDateFrom] = useState('')
   const [fDateTo, setFDateTo] = useState('')
+  const [fWords, setFWords] = useState('')
 
-  // Active account key — used only for the active-scoped Directory / recipient picker.
-  const meKey = active ? actorKey(active) : ''
-  // The set of identities that count as "me" for the inbox (per the scope setting).
+  // Re-render periodically so scheduled messages deliver on time without a reload.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(id)
+  }, [])
+  useEffect(() => {
+    if (!toast) return
+    const id = setTimeout(() => setToast(null), 3200)
+    return () => clearTimeout(id)
+  }, [toast])
+
+  // The identities that count as "me" (Unified-inbox setting: all mine, or the active one only).
   const keys = useInboxScopeKeys()
 
-  // ── Recipients & groups are scoped to the acting account's Directory ─────────
-  const { options: recipientOptions, pickerGroups, expandGroup } = useRecipientSources()
-
-  // My labels (shared across my accounts, owned by the signed-in person).
   const myLabels = useMemo(() => labels.filter((l) => l.ownerNormalId === normalId), [labels, normalId])
+  const myLabelIds = useMemo(() => new Set(myLabels.map((l) => l.id)), [myLabels])
   const labelTree = useMemo(() => flattenLabels(myLabels), [myLabels])
   const labelName = (id: string) => myLabels.find((l) => l.id === id)?.name ?? id
 
-  // Drafts owned by any of my accounts, newest first.
+  // ── per-message predicates (relative to my identities) ───────────────────────
+  const fromMe = (m: Message) => keys.has(actorKey(m.from))
+  const toMe = (m: Message) =>
+    m.to.some((r) => keys.has(actorKey(r))) || (m.cc ?? []).some((r) => keys.has(actorKey(r))) || (m.bcc ?? []).some((r) => keys.has(actorKey(r)))
+  const deleted = (m: Message) => (m.deletedBy ?? []).some((k) => keys.has(k))
+  const purged = (m: Message) => (m.purgedBy ?? []).some((k) => keys.has(k))
+  const pending = (m: Message) => !isDelivered(m, now)
+  const myLabelOf = (m: Message) => (m.labelIds ?? []).filter((x) => myLabelIds.has(x))
+  const labeled = (m: Message) => myLabelOf(m).length > 0
+  const isRead = (m: Message) => m.readBy.some((k) => keys.has(k))
+  const isStarred = (m: Message) => (m.starredBy ?? []).some((k) => keys.has(k))
+  /** A message I can see at all: I sent it, or it was delivered to me — and I haven't purged it. */
+  const visible = (m: Message) => !purged(m) && (fromMe(m) || (toMe(m) && !pending(m)))
+  const receivedUnread = (m: Message) => toMe(m) && !fromMe(m) && !pending(m) && !isRead(m) && !deleted(m)
+
   const myDrafts = useMemo(
-    () =>
-      drafts
-        .filter((d) => keys.has(actorKey(d.owner)))
-        .slice()
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    () => drafts.filter((d) => keys.has(actorKey(d.owner))).slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [drafts, keys],
   )
 
-  // Inbox unread counter — messages addressed to me, not from me, not read, not hidden.
-  const inboxUnread = useMemo(() => {
-    const addressedToMe = (m: Message) =>
-      m.to.some((r) => keys.has(actorKey(r))) ||
-      (m.cc ?? []).some((r) => keys.has(actorKey(r))) ||
-      (m.bcc ?? []).some((r) => keys.has(actorKey(r)))
-    return messages.filter(
-      (m) =>
-        addressedToMe(m) &&
-        !keys.has(actorKey(m.from)) &&
-        !m.readBy.some((k) => keys.has(k)) &&
-        !(m.deletedBy ?? []).some((k) => keys.has(k)),
-    ).length
-  }, [messages, keys])
-
-  // ── Threads for the current folder (before search) ───────────────────────────
-  const folderThreads = useMemo(() => {
-    const involves = (m: Message) =>
-      keys.has(actorKey(m.from)) ||
-      m.to.some((r) => keys.has(actorKey(r))) ||
-      (m.cc ?? []).some((r) => keys.has(actorKey(r))) ||
-      (m.bcc ?? []).some((r) => keys.has(actorKey(r)))
-    const notDeleted = (m: Message) => !(m.deletedBy ?? []).some((k) => keys.has(k))
-
-    let pool = messages.filter((m) => involves(m) && notDeleted(m))
-    if (folder === 'sent') {
-      pool = pool.filter((m) => keys.has(actorKey(m.from)))
-    } else if (folder === 'starred') {
-      pool = pool.filter((m) => (m.starredBy ?? []).some((k) => keys.has(k)))
-    } else if (folder.startsWith('label:')) {
-      const ids = labelAndDescendants(myLabels, folder.slice('label:'.length))
-      pool = pool.filter((m) => (m.labelIds ?? []).some((x) => ids.has(x)))
+  const inFolder = (m: Message, f: Folder): boolean => {
+    if (!visible(m)) return false
+    switch (f) {
+      case 'inbox':
+        return toMe(m) && !fromMe(m) && !deleted(m) && !labeled(m)
+      case 'sent':
+        return fromMe(m) && !pending(m) && !deleted(m) && !labeled(m)
+      case 'scheduled':
+        return fromMe(m) && pending(m) && !deleted(m)
+      case 'starred':
+        return isStarred(m) && !deleted(m)
+      case 'trash':
+        return deleted(m)
+      case 'drafts':
+        return false
+      default: {
+        const ids = labelAndDescendants(myLabels, f.slice('label:'.length))
+        return !deleted(m) && myLabelOf(m).some((x) => ids.has(x))
+      }
     }
+  }
 
+  // ── group into threads ────────────────────────────────────────────────────────
+  const threadsFor = (f: Folder): Thread[] => {
     const byThread = new Map<string, Message[]>()
-    pool.forEach((m) => {
+    for (const m of messages) {
+      if (!visible(m)) continue
       const arr = byThread.get(m.threadId) ?? []
       arr.push(m)
       byThread.set(m.threadId, arr)
-    })
-    return Array.from(byThread.entries())
-      .map(([threadId, msgs]) => {
-        const sorted = [...msgs].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        return { threadId, msgs: sorted, latest: sorted[sorted.length - 1] }
-      })
-      .sort((a, b) => b.latest.createdAt.localeCompare(a.latest.createdAt))
-  }, [messages, keys, folder, myLabels])
+    }
+    const out: Thread[] = []
+    for (const [threadId, all] of byThread) {
+      const hits = all.filter((m) => inFolder(m, f))
+      if (!hits.length) continue
+      // Inside the thread, show what belongs to this view: trash shows deleted
+      // messages; everything else shows the non-deleted conversation.
+      const shown = (f === 'trash' ? all.filter(deleted) : all.filter((m) => !deleted(m))).sort((a, b) => sentAt(a).localeCompare(sentAt(b)))
+      const ordered = shown.length ? shown : hits
+      const first = all.reduce((a, b) => (a.createdAt <= b.createdAt ? a : b))
+      out.push({ threadId, msgs: ordered, latest: [...hits].sort((a, b) => sentAt(a).localeCompare(sentAt(b)))[hits.length - 1], subject: first.subject })
+    }
+    return out.sort((a, b) => sentAt(b.latest).localeCompare(sentAt(a.latest)))
+  }
+
+  const folderThreads = useMemo(() => threadsFor(folder), [messages, keys, folder, myLabels, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  const inboxUnread = useMemo(() => messages.filter((m) => inFolder(m, 'inbox') && receivedUnread(m)).length, [messages, keys, myLabels, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  const scheduledCount = useMemo(() => messages.filter((m) => inFolder(m, 'scheduled')).length, [messages, keys, now]) // eslint-disable-line react-hooks/exhaustive-deps
+  const trashCount = useMemo(() => threadsFor('trash').length, [messages, keys, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!active) return null
-  const meRef = activeRef(active)
+  const meRef: ActorRef = active
 
-  // ── Search (applied over folder threads; uses resolved names/addresses) ──────
+  // ── search & unread filter ───────────────────────────────────────────────────
   const qSub = query.trim().toLowerCase()
   const aFrom = fFrom.trim().toLowerCase()
   const aTo = fTo.trim().toLowerCase()
   const aSub = fSubject.trim().toLowerCase()
-  const searchActive = !!(qSub || aFrom || aTo || aSub || fDate || fDateFrom || fDateTo)
+  const aWords = fWords.trim().toLowerCase()
+  const searchActive = !!(qSub || aFrom || aTo || aSub || aWords || fDateFrom || fDateTo)
 
   const actorMatches = (r: ActorRef, q: string) => {
     const info = resolve(r)
     return info.displayName.toLowerCase().includes(q) || (info.address ?? '').toLowerCase().includes(q)
   }
-  const msgMatches = (m: Message): boolean => {
-    const day = m.createdAt.slice(0, 10)
-    if (qSub && !m.subject.toLowerCase().includes(qSub)) return false
-    if (aSub && !m.subject.toLowerCase().includes(aSub)) return false
+  const msgMatches = (m: Message, subject: string): boolean => {
+    const day = sentAt(m).slice(0, 10)
+    if (qSub && !subject.toLowerCase().includes(qSub)) return false
+    if (aSub && !subject.toLowerCase().includes(aSub)) return false
     if (aFrom && !actorMatches(m.from, aFrom)) return false
-    if (aTo && !m.to.some((r) => actorMatches(r, aTo))) return false
-    if (fDate && day !== fDate) return false
+    if (aTo && ![...m.to, ...(m.cc ?? [])].some((r) => actorMatches(r, aTo))) return false
+    if (aWords && !aWords.split(/\s+/).every((w) => m.body.toLowerCase().includes(w) || subject.toLowerCase().includes(w))) return false
     if (fDateFrom && day < fDateFrom) return false
     if (fDateTo && day > fDateTo) return false
     return true
   }
-  const visibleThreads = searchActive
-    ? folderThreads.filter((th) => th.msgs.some(msgMatches))
-    : folderThreads
+  const visibleThreads = folderThreads.filter(
+    (th) => (!searchActive || th.msgs.some((m) => msgMatches(m, th.subject))) && (!unreadOnly || th.msgs.some(receivedUnread)),
+  )
+  const visibleDrafts = myDrafts.filter(
+    (d) => (!qSub || d.subject.toLowerCase().includes(qSub)) && (!aWords || d.body.toLowerCase().includes(aWords)),
+  )
 
   const otherParty = (m: Message): ActorRef => {
-    if (!keys.has(actorKey(m.from))) return m.from
-    const other = m.to.find((r) => !keys.has(actorKey(r)))
-    return other ?? m.to[0] ?? m.from
+    if (!fromMe(m)) return m.from
+    return m.to.find((r) => !keys.has(actorKey(r))) ?? m.to[0] ?? m.from
   }
-
-  // The owned identity that participates in a message (recipient I own, else its
-  // sender if I sent it) — read-marking and replies act *as* this identity.
+  // The identity of mine that participates in a message — read-marking and replies act as it.
   const ownedParticipant = (m: Message): ActorRef => {
     const all = [m.from, ...m.to, ...(m.cc ?? []), ...(m.bcc ?? [])]
     return all.find((r) => keys.has(actorKey(r))) ?? meRef
   }
 
-  const isStarred = (m: Message) => (m.starredBy ?? []).some((k) => keys.has(k))
+  const activeThread = openThread ? threadsFor(folder).find((th) => th.threadId === openThread) ?? null : null
 
-  const activeThread = folderThreads.find((th) => th.threadId === openThread) ?? null
-
-  const openThreadDetail = (threadId: string) => {
-    setOpenThread(threadId)
-    const th = folderThreads.find((x) => x.threadId === threadId)
-    th?.msgs.forEach((m) => {
-      if (!m.readBy.some((k) => keys.has(k))) markRead(m.id, ownedParticipant(m))
+  const openThreadDetail = (th: Thread) => {
+    setOpenThread(th.threadId)
+    th.msgs.forEach((m) => {
+      if (!isRead(m) && toMe(m)) markRead(m.id, ownedParticipant(m))
     })
   }
 
@@ -275,30 +265,49 @@ export function Messages() {
     setOpenThread(null)
     setCompose({ mode, source, me: source ? ownedParticipant(source) : meRef })
   }
-
   const openDraft = (d: Draft) => {
     setOpenThread(null)
     setCompose({ mode: 'new', me: d.owner, draft: d })
   }
 
-  // Create / rename label; when `assignTo` is set, also file that message under it.
-  const submitLabelModal = (name: string, parentId: string | null) => {
-    if (!labelModal) return
-    if (labelModal.mode === 'rename') {
-      renameLabel(labelModal.label.id, name)
-    } else {
-      const id = addLabel(name, parentId)
-      if (labelModal.assignTo) {
-        setMessageLabels(labelModal.assignTo.id, dedupeIds([...(labelModal.assignTo.labelIds ?? []), id]))
-        setMoveMsg(null)
-      }
-    }
-    setLabelModal(null)
+  // ── thread-level actions ─────────────────────────────────────────────────────
+  const deleteThread = (th: Thread) => {
+    th.msgs.forEach((m) => deleteMessage(m.id, ownedParticipant(m)))
+    setOpenThread(null)
+    setToast(L('Moved to Trash.', 'نُقلت إلى سلة المحذوفات.'))
+  }
+  const restoreThread = (th: Thread) => {
+    th.msgs.forEach((m) => restoreMessage(m.id, ownedParticipant(m)))
+    setOpenThread(null)
+    setToast(L('Restored.', 'تمت الاستعادة.'))
+  }
+  const purgeThread = (th: Thread) => {
+    th.msgs.forEach((m) => purgeMessage(m.id, ownedParticipant(m)))
+    setOpenThread(null)
+    setToast(L('Deleted permanently.', 'حُذفت نهائيًا.'))
+  }
+  const markThreadUnread = (th: Thread) => {
+    const received = th.msgs.filter((m) => toMe(m) && !fromMe(m))
+    const target = received[received.length - 1] ?? th.latest
+    markUnread(target.id, ownedParticipant(target))
+    setOpenThread(null)
+    setToast(L('Marked as unread.', 'عُلّمت كغير مقروءة.'))
+  }
+  const moveThreadTo = (th: Thread, labelId: string | null) => {
+    th.msgs.forEach((m) => moveMessage(m.id, labelId))
+    setMoveThread(null)
+    setOpenThread(null)
+    setToast(labelId ? L(`Moved to “${labelName(labelId)}”.`, `نُقلت إلى «${labelName(labelId)}».`) : L('Moved back to the mailbox.', 'أُعيدت إلى صندوق البريد.'))
   }
 
-  const fileUnderLabel = (m: Message, labelId: string) => {
-    setMessageLabels(m.id, dedupeIds([...(m.labelIds ?? []), labelId]))
-    setMoveMsg(null)
+  const submitLabelModal = (name: string, parentId: string | null) => {
+    if (!labelModal) return
+    if (labelModal.mode === 'rename') renameLabel(labelModal.label.id, name)
+    else {
+      const id = addLabel(name, parentId)
+      if (labelModal.assignTo) moveThreadTo(labelModal.assignTo, id)
+    }
+    setLabelModal(null)
   }
 
   const clearSearch = () => {
@@ -306,122 +315,100 @@ export function Messages() {
     setFFrom('')
     setFTo('')
     setFSubject('')
-    setFDate('')
     setFDateFrom('')
     setFDateTo('')
+    setFWords('')
   }
 
-  const folderDefs: { key: Folder; label: string; icon: typeof InboxIcon; badge?: number }[] = [
-    { key: 'inbox', label: t('inbox'), icon: InboxIcon, badge: inboxUnread || undefined },
+  const folderDefs: { key: Folder; label: string; icon: typeof InboxIcon; badge?: number; unread?: boolean }[] = [
+    { key: 'inbox', label: t('inbox'), icon: InboxIcon, badge: inboxUnread || undefined, unread: true },
     { key: 'sent', label: t('sent'), icon: SendIcon },
     { key: 'starred', label: t('starred'), icon: Star },
+    { key: 'scheduled', label: L('Scheduled', 'المجدولة'), icon: CalendarClock, badge: scheduledCount || undefined },
     { key: 'drafts', label: t('drafts'), icon: FileText, badge: myDrafts.length || undefined },
+    { key: 'trash', label: L('Trash', 'المحذوفات'), icon: Trash2, badge: trashCount || undefined },
   ]
-
-  const folderTitle =
-    folder === 'inbox'
-      ? t('inbox')
-      : folder === 'sent'
-        ? t('sent')
-        : folder === 'starred'
-          ? t('starred')
-          : folder === 'drafts'
-            ? t('drafts')
-            : labelName(folder.slice('label:'.length))
+  const folderTitle = folderDefs.find((f) => f.key === folder)?.label ?? labelName(folder.slice('label:'.length))
+  const emptyText: Record<string, string> = {
+    inbox: L('No received messages.', 'لا توجد رسائل واردة.'),
+    sent: L('No sent messages.', 'لا توجد رسائل مرسلة.'),
+    starred: L('No starred messages.', 'لا توجد رسائل مميزة بنجمة.'),
+    scheduled: L('No scheduled messages. Use the clock in the composer to schedule one.', 'لا توجد رسائل مجدولة. استخدم الساعة في نافذة الكتابة للجدولة.'),
+    trash: L('Trash is empty.', 'سلة المحذوفات فارغة.'),
+  }
 
   return (
     <div className="classic-communications classic-mail-page">
       <header className="classic-communication-heading">
-        <div><h1>{t('messages')}</h1><p>{inboxUnread ? L(isRtl, `${inboxUnread} unread in your inbox`, `${inboxUnread} رسائل غير مقروءة في الوارد`) : L(isRtl, 'No unread messages', 'لا توجد رسائل غير مقروءة')}</p></div>
+        <div>
+          <h1>{t('messages')}</h1>
+          <p>{inboxUnread ? L(`${inboxUnread} unread in your inbox`, `${inboxUnread} رسائل غير مقروءة في الوارد`) : L('No unread messages', 'لا توجد رسائل غير مقروءة')}</p>
+        </div>
         <Button onClick={() => startCompose('new')}>
           <Plus size={16} /> {t('newMessage')}
         </Button>
       </header>
 
       <div className="classic-mail-shell">
-        {/* ── Classification bar ─────────────────────────────────────────────── */}
         <aside className="classic-mail-sidebar">
-        <nav aria-label={L(isRtl, 'Message folders', 'مجلدات الرسائل')} className="classic-mail-folders">
-          {folderDefs.map((f) => (
-            <FolderButton
-              key={f.key}
-              icon={f.icon}
-              label={f.label}
-              badge={f.badge}
-              unread={f.key === 'inbox'}
-              active={folder === f.key}
-              onClick={() => setFolder(f.key)}
-            />
-          ))}
-        </nav>
+          <nav aria-label={L('Message folders', 'مجلدات الرسائل')} className="classic-mail-folders classic-mail-folders-6">
+            {folderDefs.map((f) => (
+              <FolderButton
+                key={f.key}
+                icon={f.icon}
+                label={f.label}
+                badge={f.badge}
+                unread={f.unread}
+                active={folder === f.key}
+                onClick={() => { setFolder(f.key); setOpenThread(null) }}
+              />
+            ))}
+          </nav>
 
-          <details className="classic-mail-labels">
-          <summary><Tag size={14} /><span>{t('labels')}</span><small>{myLabels.length}</small><ChevronDown size={14} /></summary>
-          <div className="classic-mail-label-list">
-            <button
-              type="button"
-              onClick={() => setLabelModal({ mode: 'create' })}
-              className="classic-mail-new-label"
-              aria-label={t('newLabel')}
-            >
-              <Plus size={14} />{t('newLabel')}
-            </button>
-
-          {labelTree.map(({ label, depth }) => {
-            const key: Folder = `label:${label.id}`
-            return (
-              <div key={label.id} className="classic-mail-label-row">
-                <FolderButton
-                  icon={Tag}
-                  label={label.name}
-                  depth={depth}
-                  active={folder === key}
-                  onClick={() => setFolder(key)}
-                />
-                <div className="classic-mail-label-actions">
-                  <button
-                    type="button"
-                    onClick={() => setLabelModal({ mode: 'rename', label })}
-                    className="rounded-full p-1 text-slate-300 transition hover:bg-slate-100 hover:text-slate-600"
-                    aria-label={L(isRtl, 'Rename', 'إعادة تسمية')}
-                  >
-                    <Pencil size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      removeLabel(label.id)
-                      if (folder === key) setFolder('inbox')
-                    }}
-                    className="rounded-full p-1 text-slate-300 transition hover:bg-rose-50 hover:text-rose-500"
-                    aria-label={t('delete')}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-
-          </div>
+          <details className="classic-mail-labels" open={myLabels.length > 0 && myLabels.length <= 6 ? true : undefined}>
+            <summary><Tag size={14} /><span>{t('labels')}</span><small>{myLabels.length}</small><ChevronDown size={14} /></summary>
+            <div className="classic-mail-label-list">
+              <button type="button" onClick={() => setLabelModal({ mode: 'create' })} className="classic-mail-new-label" aria-label={t('newLabel')}>
+                <Plus size={14} />{t('newLabel')}
+              </button>
+              {labelTree.map(({ label, depth }) => {
+                const key: Folder = `label:${label.id}`
+                return (
+                  <div key={label.id} className="classic-mail-label-row">
+                    <FolderButton icon={Tag} label={label.name} depth={depth} active={folder === key} onClick={() => setFolder(key)} />
+                    <div className="classic-mail-label-actions">
+                      <button type="button" onClick={() => setLabelModal({ mode: 'rename', label })} aria-label={L('Rename', 'إعادة تسمية')}>
+                        <Pencil size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeLabel(label.id)
+                          if (folder === key) setFolder('inbox')
+                        }}
+                        aria-label={t('delete')}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </details>
         </aside>
 
-        {/* ── Main column ────────────────────────────────────────────────────── */}
         <div className="classic-mail-main">
-          <div className="classic-mail-section-heading"><h2>{folderTitle}</h2><span>{folder === 'drafts' ? myDrafts.length : visibleThreads.length}</span></div>
-          {/* Search */}
+          <div className="classic-mail-section-heading">
+            <h2>{folderTitle}</h2>
+            <span>{folder === 'drafts' ? visibleDrafts.length : visibleThreads.length}</span>
+          </div>
+
           <div className="classic-mail-search">
             <div className="classic-mail-search-row">
               <div className="relative flex-1">
                 <Search size={16} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
-                <Input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t('searchSubject')}
-                  aria-label={t('searchSubject')}
-                  className="ps-9"
-                />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('searchSubject')} aria-label={t('searchSubject')} className="ps-9" />
               </div>
               <Button
                 size="sm"
@@ -435,151 +422,175 @@ export function Messages() {
               </Button>
             </div>
 
+            {/* Unread filter (Concept Note 6/17) — sits right under the search field. */}
+            <div className="classic-mail-unread-filter">
+              <span className={cx('classic-mail-unread-label', unreadOnly && 'classic-mail-unread-label-on')}>
+                <MailOpen size={14} /> {L('Unread only', 'غير المقروءة فقط')}
+              </span>
+              <Toggle checked={unreadOnly} onChange={setUnreadOnly} label={L('Show unread messages only', 'عرض الرسائل غير المقروءة فقط')} />
+            </div>
+
             {showAdvanced && (
-              <div id="classic-mail-advanced-search" className="glass-card space-y-3 p-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label={t('searchFrom')}>
-                    <Input value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
-                  </Field>
-                  <Field label={t('searchTo')}>
-                    <Input value={fTo} onChange={(e) => setFTo(e.target.value)} />
-                  </Field>
-                  <Field label={t('subject')}>
-                    <Input value={fSubject} onChange={(e) => setFSubject(e.target.value)} />
-                  </Field>
-                  <Field label={L(isRtl, 'Date', 'التاريخ')}>
-                    <Input type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} />
-                  </Field>
+              <div id="classic-mail-advanced-search" className="classic-mail-advanced glass-card">
+                <Field label={t('searchFrom')}>
+                  <Input value={fFrom} onChange={(e) => setFFrom(e.target.value)} placeholder={L('Name or address', 'الاسم أو العنوان')} />
+                </Field>
+                <Field label={t('searchTo')}>
+                  <Input value={fTo} onChange={(e) => setFTo(e.target.value)} placeholder={L('Name or address', 'الاسم أو العنوان')} />
+                </Field>
+                <Field label={t('subject')}>
+                  <Input value={fSubject} onChange={(e) => setFSubject(e.target.value)} />
+                </Field>
+                <div className="classic-mail-advanced-dates">
                   <Field label={t('dateFrom')}>
-                    <Input type="date" value={fDateFrom} onChange={(e) => setFDateFrom(e.target.value)} />
+                    <Input type="date" value={fDateFrom} max={fDateTo || undefined} onChange={(e) => setFDateFrom(e.target.value)} />
                   </Field>
                   <Field label={t('dateTo')}>
-                    <Input type="date" value={fDateTo} onChange={(e) => setFDateTo(e.target.value)} />
+                    <Input type="date" value={fDateTo} min={fDateFrom || undefined} onChange={(e) => setFDateTo(e.target.value)} />
                   </Field>
                 </div>
+                <Field label={L('Has the words', 'يحتوي على الكلمات')}>
+                  <Input value={fWords} onChange={(e) => setFWords(e.target.value)} />
+                </Field>
                 {searchActive && (
-                  <button
-                    type="button"
-                    onClick={clearSearch}
-                    className="text-xs font-semibold text-gate-600 hover:underline"
-                  >
-                    {t('cancel')}
+                  <button type="button" onClick={clearSearch} className="text-xs font-semibold text-gate-600 hover:underline">
+                    {L('Clear search', 'مسح البحث')}
                   </button>
                 )}
               </div>
             )}
           </div>
 
-          {/* Drafts folder — list of drafts */}
           {folder === 'drafts' ? (
-            myDrafts.length === 0 ? (
-              <EmptyState title={t('drafts')} subtitle={L(isRtl, 'No drafts yet.', 'لا توجد مسودات بعد.')} />
+            visibleDrafts.length === 0 ? (
+              <EmptyState title={t('drafts')} subtitle={L('No drafts yet.', 'لا توجد مسودات بعد.')} />
             ) : (
               <div className="classic-mail-list">
-                {myDrafts.map((d) => {
+                {visibleDrafts.map((d) => {
                   const owner = resolve(d.owner)
-                  return <div key={d.id} className="classic-mail-row">
-                    <button type="button" onClick={() => openDraft(d)} className="classic-mail-open">
-                      <span className="classic-mail-avatar"><Avatar name={owner.displayName} color={owner.color} size={36} square={owner.isVirtual} photo={owner.photo} /></span>
-                      <span className="classic-mail-row-content">
-                        <span className="classic-mail-row-meta"><strong>{owner.displayName}</strong><time>{relativeTime(d.updatedAt, lang)}</time></span>
-                        <span className="classic-mail-row-subject"><span>{d.subject || L(isRtl, '(no subject)', '(بدون موضوع)')}</span><Badge tone="amber">{t('draft')}</Badge></span>
-                        <span className="classic-mail-row-preview">{d.body}</span>
-                      </span>
-                    </button>
-                    <button type="button" onClick={() => deleteDraft(d.id)} className="classic-mail-row-action classic-mail-delete" aria-label={t('delete')}><Trash2 size={16} /></button>
-                  </div>
+                  const firstTo = d.to[0] ? resolve(d.to[0]).displayName : L('(no recipients)', '(بدون مستلمين)')
+                  return (
+                    <div key={d.id} className="classic-mail-row">
+                      <button type="button" onClick={() => openDraft(d)} className="classic-mail-open">
+                        <span className="classic-mail-avatar"><Avatar name={owner.displayName} color={owner.color} size={36} square={owner.isVirtual} photo={owner.photo} /></span>
+                        <span className="classic-mail-row-content">
+                          <span className="classic-mail-row-meta"><strong>{L('To', 'إلى')}: {firstTo}{d.to.length > 1 ? ` +${d.to.length - 1}` : ''}</strong><time>{relativeTime(d.updatedAt, lang)}</time></span>
+                          <span className="classic-mail-row-subject"><span>{d.subject || L('(no subject)', '(بدون موضوع)')}</span><Badge tone="amber">{t('draft')}</Badge></span>
+                          <span className="classic-mail-row-preview">{d.body}</span>
+                        </span>
+                      </button>
+                      <button type="button" onClick={() => deleteDraft(d.id)} className="classic-mail-row-action classic-mail-delete" aria-label={t('delete')}><Trash2 size={16} /></button>
+                    </div>
+                  )
                 })}
               </div>
             )
           ) : visibleThreads.length === 0 ? (
             <EmptyState
               title={folderTitle}
-              subtitle={
-                searchActive
-                  ? L(isRtl, 'No matching messages.', 'لا توجد رسائل مطابقة.')
-                  : L(isRtl, 'No messages yet.', 'لا توجد رسائل بعد.')
-              }
+              subtitle={searchActive || unreadOnly ? L('No matching messages.', 'لا توجد رسائل مطابقة.') : emptyText[folder] ?? L('No messages here.', 'لا توجد رسائل هنا.')}
             />
           ) : (
             <div className="classic-mail-list">
               {visibleThreads.map((th) => {
                 const other = resolve(otherParty(th.latest))
-                const unread = !th.latest.readBy.some((k) => keys.has(k))
-                const starred = isStarred(th.latest)
-                return <div key={th.threadId} className={cx('classic-mail-row', unread && 'classic-mail-row-unread')}>
-                  <button type="button" onClick={() => openThreadDetail(th.threadId)} className="classic-mail-open">
-                    <span className="classic-mail-avatar"><Avatar name={other.displayName} color={other.color} size={36} square={other.isVirtual} photo={other.photo} /></span>
-                    <span className="classic-mail-row-content">
-                      <span className="classic-mail-row-meta"><strong>{other.displayName}</strong><time>{relativeTime(th.latest.createdAt, lang)}</time></span>
-                      <span className="classic-mail-row-subject"><span>{th.latest.subject}</span>{unread && <i className="classic-mail-unread-dot" aria-label={L(isRtl, 'Unread', 'غير مقروءة')} />}{th.msgs.length > 1 && <Badge tone="slate">{th.msgs.length}</Badge>}</span>
-                      <span className="classic-mail-row-preview">{th.latest.body}</span>
-                    </span>
-                  </button>
-                  <button type="button" onClick={() => toggleStarMessage(th.latest.id)} className={cx('classic-mail-row-action', starred && 'classic-mail-starred')} aria-label={starred ? t('unstar') : t('star')}><Star size={16} fill={starred ? 'currentColor' : 'none'} /></button>
-                </div>
+                const unread = th.msgs.some(receivedUnread)
+                const starred = th.msgs.some(isStarred)
+                const scheduled = folder === 'scheduled'
+                return (
+                  <div key={th.threadId} className={cx('classic-mail-row', unread && 'classic-mail-row-unread')}>
+                    <button type="button" onClick={() => openThreadDetail(th)} className="classic-mail-open">
+                      <span className="classic-mail-avatar"><Avatar name={other.displayName} color={other.color} size={36} square={other.isVirtual} photo={other.photo} /></span>
+                      <span className="classic-mail-row-content">
+                        <span className="classic-mail-row-meta">
+                          <strong>{fromMe(th.latest) && folder !== 'inbox' ? `${L('To', 'إلى')}: ` : ''}{other.displayName}</strong>
+                          <time>{scheduled ? formatDateTime(sentAt(th.latest), lang) : relativeTime(sentAt(th.latest), lang)}</time>
+                        </span>
+                        <span className="classic-mail-row-subject">
+                          <span>{th.subject}</span>
+                          {unread && <i className="classic-mail-unread-dot" aria-label={L('Unread', 'غير مقروءة')} />}
+                          {scheduled && <Badge tone="gate"><CalendarClock size={10} /> {L('Scheduled', 'مجدولة')}</Badge>}
+                          {th.msgs.length > 1 && <Badge tone="slate">{th.msgs.length}</Badge>}
+                        </span>
+                        <span className="classic-mail-row-preview">{th.latest.body}</span>
+                      </span>
+                    </button>
+                    {scheduled ? (
+                      <button type="button" onClick={() => { cancelScheduled(th.latest.id); setToast(L('Scheduled message deleted.', 'حُذفت الرسالة المجدولة.')) }} className="classic-mail-row-action classic-mail-delete" aria-label={L('Delete scheduled message', 'حذف الرسالة المجدولة')} title={L('Delete', 'حذف')}><Trash2 size={16} /></button>
+                    ) : folder !== 'trash' ? (
+                      <button type="button" onClick={() => toggleStarMessage(th.latest.id)} className={cx('classic-mail-row-action', starred && 'classic-mail-starred')} aria-label={starred ? t('unstar') : t('star')}><Star size={16} fill={starred ? 'currentColor' : 'none'} /></button>
+                    ) : null}
+                  </div>
+                )
               })}
             </div>
           )}
         </div>
       </div>
 
-      {/* Thread detail */}
-      <ThreadSheet
-        thread={activeThread}
-        keys={keys}
-        onClose={() => setOpenThread(null)}
-        onReply={() => activeThread && startCompose('reply', activeThread.latest)}
-        onReplyAll={() => activeThread && startCompose('replyAll', activeThread.latest)}
-        onForward={() => activeThread && startCompose('forward', activeThread.latest)}
-        onMove={() => activeThread && setMoveMsg(activeThread.latest)}
-        onDelete={(id) => deleteMessage(id)}
-        onToggleStar={(id) => toggleStarMessage(id)}
-        isStarred={isStarred}
-        canReply={can('msg.reply')}
-        canReplyAll={can('msg.replyAll')}
-        canForward={can('msg.forward')}
-        canDelete={can('msg.delete')}
-        resolveName={(r) => resolve(r).displayName}
-        isRtl={isRtl}
-        lang={lang}
-        t={t}
-      />
+      {toast && <div className="classic-mail-toast" role="status">{toast}</div>}
 
-      {/* Move → label picker */}
-      {moveMsg && (
-        <Sheet open onClose={() => setMoveMsg(null)} title={t('moveToLabel')}>
+      {activeThread && (
+        <ThreadSheet
+          thread={activeThread}
+          folder={folder}
+          keys={keys}
+          now={now}
+          onClose={() => setOpenThread(null)}
+          onReply={() => startCompose('reply', activeThread.latest)}
+          onReplyAll={() => startCompose('replyAll', activeThread.latest)}
+          onForward={() => startCompose('forward', activeThread.latest)}
+          onMove={() => setMoveThread(activeThread)}
+          onDelete={() => deleteThread(activeThread)}
+          onRestore={() => restoreThread(activeThread)}
+          onPurge={() => purgeThread(activeThread)}
+          onMarkUnread={() => markThreadUnread(activeThread)}
+          onCancelScheduled={(id) => { cancelScheduled(id); setOpenThread(null); setToast(L('Scheduled message deleted.', 'حُذفت الرسالة المجدولة.')) }}
+          onToggleStar={(id) => toggleStarMessage(id)}
+          isStarred={isStarred}
+          canReply={can('msg.reply')}
+          canReplyAll={can('msg.replyAll')}
+          canForward={can('msg.forward')}
+          canDelete={active.kind === 'normal' || can('msg.delete') || can('msg.delete', 'delete')}
+        />
+      )}
+
+      {moveThread && (
+        <Sheet open onClose={() => setMoveThread(null)} title={t('moveToLabel')}>
           <div className="py-2">
+            <p className="mb-3 text-xs leading-relaxed text-slate-500">
+              {L('The conversation moves to the label you pick and leaves its current place.', 'تنتقل المحادثة إلى التصنيف الذي تختاره وتغادر مكانها الحالي.')}
+            </p>
             <button
               type="button"
-              onClick={() => setLabelModal({ mode: 'create', assignTo: moveMsg })}
+              onClick={() => setLabelModal({ mode: 'create', assignTo: moveThread })}
               className="mb-2 inline-flex items-center gap-1.5 rounded-2xl border border-dashed border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-50"
             >
               <Plus size={14} /> {t('newLabel')}
             </button>
+            {moveThread.msgs.some(labeled) && (
+              <button type="button" onClick={() => moveThreadTo(moveThread, null)} className="mb-2 flex w-full items-center gap-2 rounded-2xl py-2 px-3 text-start text-sm text-slate-700 hover:bg-gate-50">
+                <InboxIcon size={15} className="shrink-0 text-gate-500" /> {L('Back to mailbox (remove label)', 'العودة إلى صندوق البريد (إزالة التصنيف)')}
+              </button>
+            )}
             {labelTree.length === 0 ? (
               <EmptyState title={t('noLabels')} />
             ) : (
               <div className="space-y-1">
                 {labelTree.map(({ label, depth }) => {
-                  const already = (moveMsg.labelIds ?? []).includes(label.id)
+                  const here = moveThread.msgs.some((m) => myLabelOf(m).includes(label.id))
                   return (
                     <button
                       key={label.id}
                       type="button"
-                      disabled={already}
-                      onClick={() => fileUnderLabel(moveMsg, label.id)}
+                      disabled={here}
+                      onClick={() => moveThreadTo(moveThread, label.id)}
                       style={{ paddingInlineStart: 12 + depth * 16 }}
-                      className={cx(
-                        'flex w-full items-center gap-2 rounded-2xl py-2 pe-3 text-start text-sm transition',
-                        already
-                          ? 'cursor-default text-slate-400'
-                          : 'text-slate-700 hover:bg-gate-50',
-                      )}
+                      className={cx('flex w-full items-center gap-2 rounded-2xl py-2 pe-3 text-start text-sm transition', here ? 'cursor-default text-slate-400' : 'text-slate-700 hover:bg-gate-50')}
                     >
                       <Tag size={15} className="shrink-0 text-gate-500" />
                       <span className="min-w-0 flex-1 truncate">{label.name}</span>
-                      {already && <Badge tone="gate">✓</Badge>}
+                      {here && <Badge tone="gate">{L('Here', 'هنا')}</Badge>}
                     </button>
                   )
                 })}
@@ -589,7 +600,6 @@ export function Messages() {
         </Sheet>
       )}
 
-      {/* Label create / rename modal */}
       {labelModal && (
         <LabelModal
           mode={labelModal.mode}
@@ -603,35 +613,22 @@ export function Messages() {
         />
       )}
 
-      {/* Compose / reply / forward / draft */}
       {compose && (
-        <ComposeEditor
+        <MessageComposer
           key={compose.draft ? `draft:${compose.draft.id}` : `${compose.mode}:${compose.source?.id ?? 'new'}`}
           mode={compose.mode}
           source={compose.source}
           draft={compose.draft}
-          meKey={actorKey(compose.me)}
-          meRef={compose.me}
-          options={recipientOptions}
-          groups={pickerGroups}
-          expandGroup={expandGroup}
-          canSend={can('msg.send')}
-          resolveName={(r) => resolve(r).displayName}
-          resolveLabel={(r) => {
-            const info = resolve(r)
-            return info.address ? `${info.displayName} — ${info.address}` : info.displayName
-          }}
+          me={compose.me}
           onClose={() => setCompose(null)}
-          isRtl={isRtl}
-          lang={lang}
-          t={t}
+          onSent={({ scheduled }) => setToast(scheduled ? L('Message scheduled.', 'تمت جدولة الرسالة.') : L('Message sent.', 'تم إرسال الرسالة.'))}
         />
       )}
     </div>
   )
 }
 
-// ── Classification-bar button ──────────────────────────────────────────────────
+// ── Folder button ───────────────────────────────────────────────────────────────
 function FolderButton({
   icon: Icon,
   label,
@@ -655,23 +652,11 @@ function FolderButton({
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       style={depth ? { paddingInlineStart: 12 + depth * 14 } : undefined}
-      className={cx(
-        'classic-mail-folder',
-        active && 'classic-mail-folder-active',
-      )}
+      className={cx('classic-mail-folder', active && 'classic-mail-folder-active')}
     >
       <Icon size={16} className="shrink-0" />
       <span className="classic-mail-folder-name">{label}</span>
-      {badge != null && (
-        <span
-          className={cx(
-            'classic-mail-folder-count',
-            unread && 'classic-mail-folder-count-unread',
-          )}
-        >
-          {badge}
-        </span>
-      )}
+      {badge != null && <span className={cx('classic-mail-folder-count', unread && 'classic-mail-folder-count-unread')}>{badge}</span>}
     </button>
   )
 }
@@ -699,18 +684,14 @@ function LabelModal({
   const [name, setName] = useState(initialName)
   const [parentId, setParentId] = useState<string>('')
   const tree = useMemo(() => flattenLabels(labels), [labels])
-
   const submit = () => {
     if (!name.trim()) return
     onSubmit(name.trim(), parentId || null)
   }
-
   return (
     <Modal open onClose={onClose}>
-      <h2 className="mb-4 text-base font-bold text-slate-800">
-        {mode === 'rename' ? L(isRtl, 'Rename label', 'إعادة تسمية التصنيف') : t('newLabel')}
-      </h2>
-      <div className="space-y-4">
+      <h2 className="mb-4 text-base font-bold text-slate-800">{mode === 'rename' ? L2(isRtl, 'Rename label', 'إعادة تسمية التصنيف') : t('newLabel')}</h2>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
         <Field label={t('labelName')} required>
           <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
@@ -721,199 +702,149 @@ function LabelModal({
               {tree
                 .filter(({ label }) => label.id !== excludeId)
                 .map(({ label, depth }) => (
-                  <option key={label.id} value={label.id}>
-                    {`${' '.repeat(depth * 2)}${label.name}`}
-                  </option>
+                  <option key={label.id} value={label.id}>{`${' '.repeat(depth * 2)}${label.name}`}</option>
                 ))}
             </Select>
           </Field>
         )}
         <div className="flex gap-2">
-          <Button variant="subtle" full onClick={onClose}>
-            {t('cancel')}
-          </Button>
-          <Button full disabled={!name.trim()} onClick={submit}>
-            {mode === 'rename' ? t('save') : t('add')}
-          </Button>
+          <Button type="button" variant="subtle" full onClick={onClose}>{t('cancel')}</Button>
+          <Button type="submit" full disabled={!name.trim()}>{mode === 'rename' ? t('save') : t('add')}</Button>
         </div>
-      </div>
+      </form>
     </Modal>
   )
 }
 
-// ── Thread detail sheet ─────────────────────────────────────────────────────────
+// ── Thread detail ──────────────────────────────────────────────────────────────
+/**
+ * Concept Note 6/17 layout:
+ *  original message → subject (title, once), sender address, date & time,
+ *  recipients To → Cc → Bcc, then the body;
+ *  each reply      → sender address, date & time, its own recipients, body.
+ * The subject is never repeated or changed in replies.
+ */
 function ThreadSheet({
   thread,
+  folder,
   keys,
+  now,
   onClose,
   onReply,
   onReplyAll,
   onForward,
   onMove,
   onDelete,
+  onRestore,
+  onPurge,
+  onMarkUnread,
+  onCancelScheduled,
   onToggleStar,
   isStarred,
   canReply,
   canReplyAll,
   canForward,
   canDelete,
-  resolveName,
-  isRtl,
-  lang,
-  t,
 }: {
-  thread: { threadId: string; msgs: Message[]; latest: Message } | null
+  thread: Thread
+  folder: Folder
   keys: Set<string>
+  now: number
   onClose: () => void
   onReply: () => void
   onReplyAll: () => void
   onForward: () => void
   onMove: () => void
-  onDelete: (messageId: string) => void
+  onDelete: () => void
+  onRestore: () => void
+  onPurge: () => void
+  onMarkUnread: () => void
+  onCancelScheduled: (messageId: string) => void
   onToggleStar: (messageId: string) => void
   isStarred: (m: Message) => boolean
   canReply: boolean
   canReplyAll: boolean
   canForward: boolean
   canDelete: boolean
-  resolveName: (r: ActorRef) => string
-  isRtl: boolean
-  lang: 'en' | 'ar'
-  t: (k: string) => string
 }) {
-  if (!thread) return null
+  const { t, lang, isRtl } = useLang()
+  const L = (en: string, ar: string) => L2(isRtl, en, ar)
+  const resolve = useResolveActor()
   const latest = thread.latest
-  const latestStarred = isStarred(latest)
+  const inTrash = folder === 'trash'
+  const isScheduledView = folder === 'scheduled'
+  const pendingLatest = !isDelivered(latest, now)
+  const replyBlocked = latest.system || pendingLatest
 
-  const namesOf = (refs: ActorRef[] | undefined) =>
-    (refs ?? []).map((r) => resolveName(r)).join('، ')
+  const addr = (r: ActorRef) => {
+    const info = resolve(r)
+    return info.address || info.displayName
+  }
 
   return (
     <Sheet
-      open={!!thread}
+      open
       onClose={onClose}
-      title={latest.subject}
+      title={thread.subject || L('(no subject)', '(بدون موضوع)')}
       className="classic-mail-thread-dialog"
       footer={
         <div className="classic-mail-thread-actions">
-          <Button size="sm" variant="secondary" disabled={!canReply || latest.system} onClick={onReply}>
-            <Reply size={15} /> {t('reply')}
-          </Button>
-          <Button size="sm" variant="secondary" disabled={!canReplyAll || latest.system} onClick={onReplyAll}>
-            <ReplyAll size={15} /> {t('replyAll')}
-          </Button>
-          <Button size="sm" variant="subtle" disabled={!canForward || latest.system} onClick={onForward}>
-            <ForwardIcon size={15} /> {t('forward')}
-          </Button>
-          <Button size="sm" variant="subtle" onClick={onMove}>
-            <FolderInput size={15} /> {t('move')}
-          </Button>
+          {inTrash ? (
+            <>
+              <Button size="sm" variant="secondary" onClick={onRestore}><RotateCcw size={15} /> {L('Restore', 'استعادة')}</Button>
+              <Button size="sm" variant="danger" onClick={onPurge}><XCircle size={15} /> {L('Delete forever', 'حذف نهائي')}</Button>
+            </>
+          ) : isScheduledView ? (
+            <Button size="sm" variant="danger" onClick={() => onCancelScheduled(latest.id)}><Trash2 size={15} /> {L('Delete scheduled message', 'حذف الرسالة المجدولة')}</Button>
+          ) : (
+            <>
+              <Button size="sm" variant="secondary" disabled={!canReply || replyBlocked} onClick={onReply}><Reply size={15} /> {t('reply')}</Button>
+              <Button size="sm" variant="secondary" disabled={!canReplyAll || replyBlocked} onClick={onReplyAll}><ReplyAll size={15} /> {t('replyAll')}</Button>
+              <Button size="sm" variant="subtle" disabled={!canForward || latest.system || pendingLatest} onClick={onForward}><ForwardIcon size={15} /> {t('forward')}</Button>
+              <Button size="sm" variant="subtle" onClick={onMove}><FolderInput size={15} /> {t('move')}</Button>
+              <Button size="sm" variant="subtle" onClick={onMarkUnread}><MailOpen size={15} /> {L('Mark as unread', 'تعليم كغير مقروءة')}</Button>
+              <Button size="sm" variant="subtle" disabled={!canDelete} onClick={onDelete} className="classic-mail-action-delete"><Trash2 size={15} /> {t('delete')}</Button>
+            </>
+          )}
         </div>
       }
     >
-      {/* Header: from / to / cc + star + communication count */}
-      <div className="space-y-2 border-b border-slate-100 pb-3 pt-1">
-        <ActorLine
-          actor={latest.from}
-          size={36}
-          trailing={
-            <button
-              type="button"
-              onClick={() => onToggleStar(latest.id)}
-              className={cx(
-                'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition',
-                latestStarred
-                  ? 'text-amber-400 hover:bg-amber-50'
-                  : 'text-slate-300 hover:bg-slate-100 hover:text-amber-400',
-              )}
-              aria-label={latestStarred ? t('unstar') : t('star')}
-            >
-              <Star size={17} fill={latestStarred ? 'currentColor' : 'none'} />
-            </button>
-          }
-        />
-        <div className="space-y-0.5 text-[11px] text-slate-500">
-          <div>
-            <span className="font-semibold text-slate-600">{t('to')}: </span>
-            <bdi>{namesOf(latest.to)}</bdi>
-          </div>
-          {latest.cc && latest.cc.length > 0 && (
-            <div>
-              <span className="font-semibold text-slate-600">{t('cc')}: </span>
-              <bdi>{namesOf(latest.cc)}</bdi>
-            </div>
-          )}
-          <div className="flex items-center gap-1 pt-0.5 text-slate-400">
-            <span>
-              {thread.msgs.length} {t('communications')}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-3 py-3">
-        {thread.msgs.map((m) => {
+      <div className="classic-mail-thread">
+        {thread.msgs.map((m, i) => {
           const mine = keys.has(actorKey(m.from))
           const starred = isStarred(m)
+          const from = resolve(m.from)
+          const pend = !isDelivered(m, now)
           return (
-            <div key={m.id} className={mine ? 'flex justify-end' : 'flex justify-start'}>
-              <div className="classic-mail-bubble-group group">
-                {!mine && (
-                  <div className="mb-1">
-                    <ActorLine actor={m.from} size={24} showAddress={false} />
-                  </div>
-                )}
-                <div
-                  className={
-                    mine
-                      ? 'rounded-3xl rounded-ee-md bg-gate-600 px-4 py-2.5 text-sm text-light'
-                      : 'rounded-3xl rounded-es-md bg-slate-100 px-4 py-2.5 text-sm text-slate-800'
-                  }
-                >
-                  {m.system && (
-                    <span className={cx('mb-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', mine ? 'bg-light/20 text-light' : 'bg-slate-200 text-slate-500')}>
-                      {isRtl ? 'نظامي' : 'System'}
-                    </span>
-                  )}
-                  <p className="whitespace-pre-wrap">{m.body}</p>
-                  {m.attachments && m.attachments.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {m.attachments.map((a) => (
-                        <AttachmentChip key={a.id} att={a} onBubble={mine} openLabel={t('openAttachment')} />
-                      ))}
-                    </div>
-                  )}
-                  {/* Recipients on every message in the thread; Bcc only on the sender's own copy. */}
-                  {m.to.length > 0 && (
-                    <p className={cx('mt-1.5 border-t pt-1 text-[10px] leading-snug', mine ? 'border-light/20 text-light/70' : 'border-slate-200 text-slate-400')}>
-                      <span className="font-semibold">{t('to')}:</span> <bdi>{namesOf(m.to)}</bdi>
-                      {m.cc && m.cc.length > 0 && (
-                        <> · <span className="font-semibold">{t('cc')}:</span> <bdi>{namesOf(m.cc)}</bdi></>
-                      )}
-                      {mine && m.bcc && m.bcc.length > 0 && (
-                        <> · <span className="font-semibold">{t('bcc')}:</span> <bdi>{namesOf(m.bcc)}</bdi></>
-                      )}
-                    </p>
-                  )}
+            <article key={m.id} className={cx('classic-mail-msg', mine && 'classic-mail-msg-mine', i === 0 && 'classic-mail-msg-original')}>
+              <header className="classic-mail-msg-head">
+                <Avatar name={from.displayName} color={from.color} size={34} square={from.isVirtual} photo={from.photo} />
+                <div className="classic-mail-msg-sender">
+                  <bdi className="classic-mail-msg-address">{addr(m.from)}</bdi>
+                  <time className="classic-mail-msg-time" dateTime={sentAt(m)}>
+                    {pend ? `${L('Scheduled for', 'مجدولة في')} ` : ''}{formatDateTime(sentAt(m), lang)}
+                  </time>
                 </div>
-                <div className={cx('mt-1 flex items-center gap-2', mine ? 'justify-end' : 'justify-start')}>
-                  <span className="text-[11px] text-slate-400">{relativeTime(m.createdAt, lang)}</span>
-                  <button
-                    type="button"
-                    onClick={() => onToggleStar(m.id)}
-                    className={cx(
-                      'inline-flex h-9 w-9 items-center justify-center rounded-full transition',
-                      starred
-                        ? 'text-amber-400 hover:bg-amber-50'
-                        : 'text-slate-300 opacity-0 hover:bg-slate-100 hover:text-amber-400 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100',
-                    )}
-                    aria-label={starred ? t('unstar') : t('star')}
-                  >
-                    <Star size={13} fill={starred ? 'currentColor' : 'none'} />
+                {m.system && <Badge tone="slate">{L('System', 'نظامي')}</Badge>}
+                {!inTrash && (
+                  <button type="button" onClick={() => onToggleStar(m.id)} className={cx('classic-mail-msg-star', starred && 'classic-mail-starred')} aria-label={starred ? t('unstar') : t('star')}>
+                    <Star size={15} fill={starred ? 'currentColor' : 'none'} />
                   </button>
+                )}
+              </header>
+              <dl className="classic-mail-msg-recipients">
+                <RecipientLine label={t('to')} refs={m.to} addr={addr} />
+                <RecipientLine label={t('cc')} refs={m.cc} addr={addr} />
+                {/* Bcc is part of the recipient list on the SENDER's side only. */}
+                {mine && <RecipientLine label={t('bcc')} refs={m.bcc} addr={addr} />}
+              </dl>
+              <div className="classic-mail-msg-body">{m.body}</div>
+              {m.attachments && m.attachments.length > 0 && (
+                <div className="classic-mail-msg-attachments">
+                  {m.attachments.map((a) => <AttachmentChip key={a.id} att={a} openLabel={t('openAttachment')} />)}
                 </div>
-              </div>
-            </div>
+              )}
+            </article>
           )
         })}
       </div>
@@ -921,17 +852,28 @@ function ThreadSheet({
   )
 }
 
-// ── Attachment chip (thumbnail for images, file card otherwise) ────────────────
-function AttachmentChip({ att, onBubble, openLabel }: { att: AttachmentMeta; onBubble?: boolean; openLabel: string }) {
-  // With a dataUrl present, the attachment is openable/downloadable by any viewer.
+function RecipientLine({ label, refs, addr }: { label: string; refs?: ActorRef[]; addr: (r: ActorRef) => string }) {
+  if (!refs || refs.length === 0) return null
+  return (
+    <div className="classic-mail-msg-recipient-line">
+      <dt>{label}:</dt>
+      <dd>
+        {refs.map((r, i) => (
+          <span key={actorKey(r)}>
+            <bdi>{addr(r)}</bdi>
+            {i < refs.length - 1 ? '، ' : ''}
+          </span>
+        ))}
+      </dd>
+    </div>
+  )
+}
+
+function AttachmentChip({ att, openLabel }: { att: AttachmentMeta; openLabel: string }) {
   if (att.dataUrl && att.type.startsWith('image/')) {
     return (
       <a href={att.dataUrl} target="_blank" rel="noreferrer" download={att.name} title={openLabel}>
-        <img
-          src={att.dataUrl}
-          alt={att.name}
-          className="h-16 w-16 rounded-xl object-cover ring-1 ring-black/5 transition hover:ring-2 hover:ring-gate-300"
-        />
+        <img src={att.dataUrl} alt={att.name} className="h-16 w-16 rounded-xl object-cover ring-1 ring-black/5 transition hover:ring-2 hover:ring-gate-300" />
       </a>
     )
   }
@@ -939,13 +881,10 @@ function AttachmentChip({ att, onBubble, openLabel }: { att: AttachmentMeta; onB
     <>
       <FileText size={13} />
       <span className="classic-mail-attachment-name">{att.name}</span>
-      <span className={cx('classic-mail-attachment-size', onBubble ? 'text-light/70' : 'text-slate-400')}>{humanSize(att.size)}</span>
+      <span className="classic-mail-attachment-size text-slate-400">{humanSize(att.size)}</span>
     </>
   )
-  const cls = cx(
-    'classic-mail-attachment inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium',
-    onBubble ? 'bg-white/15 text-light' : 'bg-white text-slate-600 ring-1 ring-slate-200',
-  )
+  const cls = 'classic-mail-attachment inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium bg-white text-slate-600 ring-1 ring-slate-200'
   if (att.dataUrl) {
     return (
       <a href={att.dataUrl} target="_blank" rel="noreferrer" download={att.name} title={openLabel} className={cx(cls, 'transition hover:brightness-95')}>
@@ -953,368 +892,5 @@ function AttachmentChip({ att, onBubble, openLabel }: { att: AttachmentMeta; onB
       </a>
     )
   }
-  // No blob (stripped on reload) — show as a non-clickable preview.
   return <span className={cls}>{content}</span>
-}
-
-// ── Unified compose / reply / reply-all / forward / draft editor ────────────────
-function ComposeEditor({
-  mode,
-  source,
-  draft,
-  meKey,
-  meRef,
-  options,
-  groups,
-  expandGroup,
-  canSend,
-  resolveName,
-  resolveLabel,
-  onClose,
-  isRtl,
-  t,
-}: {
-  mode: ComposeMode
-  source?: Message
-  draft?: Draft
-  meKey: string
-  meRef: ActorRef
-  options: ActorRef[]
-  groups: PickerGroup[]
-  expandGroup: (id: string) => ActorRef[]
-  canSend: boolean
-  resolveName: (r: ActorRef) => string
-  resolveLabel: (r: ActorRef) => string
-  onClose: () => void
-  isRtl: boolean
-  lang: 'en' | 'ar'
-  t: (k: string) => string
-}) {
-  const sendMessage = useStore((s) => s.sendMessage)
-  const forwardMessage = useStore((s) => s.forwardMessage)
-  const saveDraftFn = useStore((s) => s.saveDraft)
-  const sendDraftFn = useStore((s) => s.sendDraft)
-
-  // Seed the To list + subject from a draft or (when replying) the source message.
-  const seedTo = useMemo<ActorRef[]>(() => {
-    if (draft) return dedupe(draft.to)
-    if (!source) return []
-    if (mode === 'reply') {
-      const base = actorKey(source.from) !== meKey ? [source.from] : source.to
-      return dedupe(base).filter((r) => actorKey(r) !== meKey)
-    }
-    if (mode === 'replyAll') {
-      // Keep the original To/Cc split: To = sender + original To (Cc seeded separately).
-      return dedupe([source.from, ...source.to]).filter((r) => actorKey(r) !== meKey)
-    }
-    return []
-  }, [mode, source, meKey, draft])
-
-  // Reply-all preserves the original Cc recipients as Cc (not folded into To).
-  const seedCc = useMemo<ActorRef[]>(() => {
-    if (draft?.cc) return dedupe(draft.cc)
-    if (mode === 'replyAll' && source?.cc?.length) {
-      const toKeys = new Set(seedTo.map(actorKey))
-      return dedupe(source.cc).filter((r) => actorKey(r) !== meKey && !toKeys.has(actorKey(r)))
-    }
-    return []
-  }, [mode, source, meKey, draft, seedTo])
-
-  const seedSubject = useMemo(() => {
-    if (draft) return draft.subject
-    if (mode === 'new' || mode === 'forward') return ''
-    const s = source?.subject ?? ''
-    return s.startsWith('Re: ') ? s : `Re: ${s}`
-  }, [mode, source, draft])
-
-  const [toRefs, setToRefs] = useState<ActorRef[]>(seedTo)
-  const [toGroups, setToGroups] = useState<string[]>([])
-  const [ccRefs, setCcRefs] = useState<ActorRef[]>(seedCc)
-  const [ccGroups, setCcGroups] = useState<string[]>([])
-  const [bccRefs, setBccRefs] = useState<ActorRef[]>(draft?.bcc ? dedupe(draft.bcc) : [])
-  const [bccGroups, setBccGroups] = useState<string[]>([])
-  const [showCc, setShowCc] = useState(!!draft?.cc?.length || seedCc.length > 0)
-  const [showBcc, setShowBcc] = useState(!!draft?.bcc?.length)
-  const [subject, setSubject] = useState(seedSubject)
-  const [body, setBody] = useState(draft?.body ?? '')
-  const [attachments, setAttachments] = useState<AttachmentMeta[]>(draft?.attachments ?? [])
-  const fileRef = useRef<HTMLInputElement>(null)
-
-  const isForward = mode === 'forward'
-  // Drafts make sense for composing/replying, not for forwarding (which carries a source).
-  const canDraft = !isForward
-
-  const resolveLevel = (refs: ActorRef[], gids: string[]): ActorRef[] =>
-    dedupe([...refs, ...gids.flatMap(expandGroup)]).filter((r) => actorKey(r) !== meKey)
-
-  const to = resolveLevel(toRefs, toGroups)
-  // A recipient must not repeat across To / Cc / Bcc: To wins over Cc wins over Bcc.
-  const toKeys = new Set(to.map(actorKey))
-  const cc = resolveLevel(ccRefs, ccGroups).filter((r) => !toKeys.has(actorKey(r)))
-  const ccKeys = new Set(cc.map(actorKey))
-  const bcc = resolveLevel(bccRefs, bccGroups).filter((r) => !toKeys.has(actorKey(r)) && !ccKeys.has(actorKey(r)))
-
-  const valid =
-    to.length > 0 && (isForward || (subject.trim().length > 0 && body.trim().length > 0))
-
-  const canSaveDraft =
-    canDraft && (to.length > 0 || subject.trim().length > 0 || body.trim().length > 0 || attachments.length > 0)
-
-  const onFiles = (files: FileList | null) => {
-    if (!files) return
-    Array.from(files).forEach((f) => {
-      const id = uid('att')
-      const base: AttachmentMeta = { id, name: f.name, size: f.size, type: f.type }
-      setAttachments((prev) => [...prev, base])
-      const reader = new FileReader()
-      reader.onload = () =>
-        setAttachments((prev) =>
-          prev.map((a) => (a.id === id ? { ...a, dataUrl: reader.result as string } : a)),
-        )
-      reader.readAsDataURL(f)
-    })
-  }
-
-  const saveDraft = () => {
-    if (!canSaveDraft) return
-    saveDraftFn({
-      id: draft?.id,
-      to,
-      cc: cc.length ? cc : undefined,
-      bcc: bcc.length ? bcc : undefined,
-      subject: subject.trim(),
-      body: body.trim(),
-      attachments: attachments.length ? attachments : undefined,
-      threadId: draft?.threadId ?? (mode === 'reply' || mode === 'replyAll' ? source?.threadId : undefined),
-      as: meRef,
-    })
-    onClose()
-  }
-
-  const send = () => {
-    if (!valid) return
-    if (draft) {
-      // Persist current edits, then hand off to sendDraft (sends + removes the draft).
-      const id = saveDraftFn({
-        id: draft.id,
-        to,
-        cc: cc.length ? cc : undefined,
-        bcc: bcc.length ? bcc : undefined,
-        subject: subject.trim(),
-        body: body.trim(),
-        attachments: attachments.length ? attachments : undefined,
-        threadId: draft.threadId,
-        as: meRef,
-      })
-      sendDraftFn(id)
-    } else if (isForward && source) {
-      forwardMessage({
-        source,
-        to,
-        cc: cc.length ? cc : undefined,
-        bcc: bcc.length ? bcc : undefined,
-        body: body.trim() || undefined,
-        attachments: attachments.length ? attachments : undefined,
-        as: meRef,
-      })
-    } else {
-      sendMessage({
-        to,
-        cc,
-        bcc,
-        subject: subject.trim(),
-        body: body.trim(),
-        attachments,
-        threadId: mode === 'reply' || mode === 'replyAll' ? source?.threadId : undefined,
-        as: meRef,
-      })
-    }
-    onClose()
-  }
-
-  const title = draft
-    ? t('draft')
-    : mode === 'reply'
-      ? t('reply')
-      : mode === 'replyAll'
-        ? t('replyAll')
-        : mode === 'forward'
-          ? t('forward')
-          : t('newMessage')
-
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={title}
-      className="classic-mail-compose-dialog"
-      footer={
-        canSend ? (
-          <div className="classic-mail-composer-footer">
-            <button type="button" onClick={() => fileRef.current?.click()} className="classic-mail-composer-attach" aria-label={t('attach')} title={t('attach')}><Paperclip size={20} /></button>
-            {canDraft && (
-              <Button variant="secondary" disabled={!canSaveDraft} onClick={saveDraft} className="classic-mail-composer-save">
-                <FileText size={16} /> {t('saveDraft')}
-              </Button>
-            )}
-            <Button full disabled={!valid} onClick={send} className="classic-mail-composer-send">
-              <SendIcon size={16} /> {to.length > 1 ? `${t('send')} · ${to.length}` : t('send')}
-            </Button>
-          </div>
-        ) : (
-          <div className="rounded-2xl bg-slate-50 px-4 py-3 text-center text-xs text-slate-500">
-            {t('canReceiveOnly')}
-          </div>
-        )
-      }
-    >
-      {canSend ? (
-        <div className="classic-mail-composer">
-          <div className="classic-mail-composer-sender"><span>{L(isRtl, 'From', 'من')}</span><ActorLine actor={meRef} size={32} /></div>
-          <div className="classic-mail-composer-addresses">
-            <RecipientPicker
-              label={t('to')}
-              required
-              options={options}
-              groups={groups}
-              refs={toRefs}
-              groupIds={toGroups}
-              onChangeRefs={setToRefs}
-              onChangeGroupIds={setToGroups}
-              resolveName={resolveName}
-              resolveLabel={resolveLabel}
-              placeholder={t('searchRecipients')}
-              isRtl={isRtl}
-            />
-            {(!showCc || !showBcc) && (
-              <div className="classic-mail-composer-recipient-tools">
-                {!showCc && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCc(true)}
-                    className="text-xs font-semibold text-gate-600 hover:underline"
-                  >
-                    + {t('cc')}
-                  </button>
-                )}
-                {!showBcc && (
-                  <button
-                    type="button"
-                    onClick={() => setShowBcc(true)}
-                    className="text-xs font-semibold text-gate-600 hover:underline"
-                  >
-                    + {t('bcc')}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {showCc && (
-            <div className="classic-mail-composer-addresses"><RecipientPicker
-              label={t('cc')}
-              options={options}
-              groups={groups}
-              refs={ccRefs}
-              groupIds={ccGroups}
-              onChangeRefs={setCcRefs}
-              onChangeGroupIds={setCcGroups}
-              resolveName={resolveName}
-              resolveLabel={resolveLabel}
-              placeholder={t('searchRecipients')}
-              isRtl={isRtl}
-            /></div>
-          )}
-
-          {showBcc && (
-            <div className="classic-mail-composer-addresses"><RecipientPicker
-              label={t('bcc')}
-              options={options}
-              groups={groups}
-              refs={bccRefs}
-              groupIds={bccGroups}
-              onChangeRefs={setBccRefs}
-              onChangeGroupIds={setBccGroups}
-              resolveName={resolveName}
-              resolveLabel={resolveLabel}
-              placeholder={t('searchRecipients')}
-              isRtl={isRtl}
-            /></div>
-          )}
-
-          {!isForward && (
-            <div className="classic-mail-composer-subject"><Field label={t('subject')} required>
-              <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={L(isRtl, 'What is this about?', 'ما موضوع الرسالة؟')} />
-            </Field></div>
-          )}
-
-          <div className="classic-mail-composer-message"><Field label={isForward ? L(isRtl, 'Add a note', 'أضف ملاحظة') : t('body')} required={!isForward}>
-            <Textarea rows={isForward ? 3 : 8} value={body} onChange={(e) => setBody(e.target.value)} placeholder={L(isRtl, 'Write your message…', 'اكتب رسالتك…')} />
-          </Field></div>
-
-          {/* Forwarded content preview */}
-          {isForward && source && (
-            <div className="classic-mail-composer-forward rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-              <div className="mb-1 font-semibold text-slate-600">{t('forward')}</div>
-              <p className="line-clamp-3 whitespace-pre-wrap">{source.body}</p>
-            </div>
-          )}
-
-          {/* Attachments */}
-          <div className="classic-mail-composer-attachments">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                onFiles(e.target.files)
-                e.target.value = ''
-              }}
-            />
-            {(attachments.length > 0 || (isForward && source?.attachments?.length)) && (
-              <div className="mt-2 space-y-2">
-                {isForward && source?.attachments && source.attachments.length > 0 && (
-                  <p className="text-[11px] text-slate-400">
-                    {source.attachments.length} {t('attachments')} ·{' '}
-                    {L(isRtl, 'carried from original', 'منقولة من الأصل')}
-                  </p>
-                )}
-                {attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {attachments.map((a) => (
-                      <span
-                        key={a.id}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 py-1.5 ps-2.5 pe-1 text-[11px] font-medium text-slate-600"
-                      >
-                        {a.dataUrl && a.type.startsWith('image/') ? (
-                          <img src={a.dataUrl} alt="" className="h-4 w-4 rounded object-cover" />
-                        ) : (
-                          <FileText size={12} />
-                        )}
-                        <span className="max-w-[9rem] truncate">{a.name}</span>
-                        <span className="text-slate-400">{humanSize(a.size)}</span>
-                        <button
-                          type="button"
-                          onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
-                          className="flex h-4 w-4 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-300 hover:text-slate-700"
-                          aria-label={L(isRtl, 'Remove', 'إزالة')}
-                        >
-                          <X size={11} />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="py-4">
-          <EmptyState title={t('canReceiveOnly')} subtitle={t('noPermission')} />
-        </div>
-      )}
-    </Sheet>
-  )
 }

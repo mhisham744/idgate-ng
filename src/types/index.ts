@@ -181,6 +181,8 @@ export interface NormalCharacter {
   /** Middle name — mandatory at creation. */
   middleName: string
   surname: string
+  /** Mandatory public search name — how this person appears in posts and is found by "Follow" search. */
+  searchName?: string
   fullName: string
   gender: 'Male' | 'Female'
   dateOfBirth?: string
@@ -189,8 +191,11 @@ export interface NormalCharacter {
   city: string
   address1?: string
   nationalId?: string
-  /** System-generated internal code (country dial + city code + 12-digit sequence), used for search/linking. */
+  /** System-generated internal code: `First.Surname@IDGate.<dial><12-digit per-nationality sequence>`.
+   *  Doubles as the personal account's message address. */
   internalCode?: string
+  /** "Follow Me" preference — when on, others can find this person by search name and follow their posts. */
+  followMe?: boolean
   passports?: string[]
   drivingLicense?: string
   /** Identity-proofing outcome for this personal account (KYC). */
@@ -419,7 +424,10 @@ export interface Group {
 /** The identity that authored/received something: a personal account OR a virtual character. */
 export type ActorRef =
   | { kind: 'normal'; normalId: string }
-  | { kind: 'virtual'; virtualId: string }
+  /** `hostNormalId` (optional) records WHICH linked person acted for a shared
+   *  virtual entity, so its address renders with that person's name. It never
+   *  affects identity: `actorKey` is always `v:<virtualId>`. */
+  | { kind: 'virtual'; virtualId: string; hostNormalId?: string }
 
 /** The reaction set offered on posts and replies: thumbs-up/down + happy/sad faces. */
 export type ReactionKind = 'up' | 'down' | 'happy' | 'sad'
@@ -441,6 +449,8 @@ export interface PostComment {
   createdAt: string
   /** actorKey → reaction kind. */
   reactionsBy: Record<string, ReactionKind>
+  /** Reply-to-comment: the parent comment id (one level of nesting). */
+  parentId?: string
 }
 
 /** A shared external article attached to a post (e.g. from the business-news feed).
@@ -469,8 +479,11 @@ export interface Post {
   reactionsBy: Record<string, ReactionKind>
   comments: PostComment[]
   savedBy: string[]
-  /** Directory-scoped audience (actorKeys). Absent = legacy broadcast (visible to all). */
+  /** Directory-scoped audience (actorKeys). Absent = the author's network
+   *  (author, directory connections, followers — see `postReaches`). */
   audience?: string[]
+  /** "Share now" re-post: the original post being shared (rendered as an embedded card). */
+  sharedFrom?: { postId: string; author: ActorRef; body: string; image?: string; link?: PostLink; createdAt: string }
   /** @deprecated legacy single-heart counter — migrated into `reactionsBy`. */
   reactions?: number
   /** @deprecated legacy heart reactors — migrated into `reactionsBy`. */
@@ -509,6 +522,11 @@ export interface Message {
   deletedBy?: string[]
   /** System-generated (auto-sent, non-editable) — e.g. delegation-share or admin hand-over notices. */
   system?: boolean
+  /** Scheduled send: ISO time the message is delivered. While in the future the
+   *  message is NOT delivered (only the sender sees it, in "Scheduled"). */
+  scheduledAt?: string
+  /** actorKeys who permanently purged this message from their Trash. */
+  purgedBy?: string[]
 }
 
 /**
@@ -855,6 +873,14 @@ export interface LinkRequest {
 export type ActiveAccount =
   | { kind: 'normal'; normalId: string }
   | { kind: 'virtual'; virtualId: string }
+
+/** One "Follow" relation between two natural persons (normal accounts only). */
+export interface Follow {
+  id: string
+  followerNormalId: string
+  followeeNormalId: string
+  createdAt: string
+}
 
 /** User-level presence, set by the person (not per-account). */
 export type Presence = 'active' | 'busy' | 'away' | 'closed'

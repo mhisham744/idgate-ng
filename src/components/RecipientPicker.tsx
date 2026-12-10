@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState } from 'react'
-import { X, UsersRound, User, Search, Network } from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
+import { X, UsersRound, User, Search, Network, AtSign, Building2 } from 'lucide-react'
 import type { ActorRef } from '@/types'
 import { actorKey } from '@/lib/identity'
 import { cx } from '@/ui/primitives'
+import './recipient-picker.css'
 
 export interface PickerGroup {
   id: string
@@ -12,11 +14,19 @@ export interface PickerGroup {
   node?: boolean
 }
 
+/** Result of resolving a manually typed address (internal code / full virtual address). */
+export type AddressLookup = { ref: ActorRef } | { error: string } | null
+
 /**
- * A searchable typeahead that selects PEOPLE and GROUPS together.
- * Purely controlled: the parent owns `refs` (person/virtual actor refs) and
- * `groupIds`, and expands groups to concrete recipients at send time via the
- * store's `groupRecipients`.
+ * A typeahead that selects PEOPLE, GROUPS and STRUCTURE NODES together.
+ *
+ *  • Suggestions appear only AFTER the user starts typing (never a full list on focus).
+ *  • Arrow keys + Enter pick a suggestion; Backspace on an empty field removes the last chip.
+ *  • With `resolveAddress`, an exact internal code (personal account) or full virtual
+ *    address can be typed to reach an account that is not in the directory.
+ *
+ * Purely controlled: the parent owns `refs` and `groupIds` and expands groups to
+ * concrete recipients at send time.
  */
 export function RecipientPicker({
   label,
@@ -31,6 +41,11 @@ export function RecipientPicker({
   resolveLabel,
   placeholder,
   isRtl,
+  variant = 'stacked',
+  resolveAddress,
+  trailing,
+  autoFocus,
+  exclude,
 }: {
   label: string
   required?: boolean
@@ -44,146 +59,264 @@ export function RecipientPicker({
   resolveLabel: (r: ActorRef) => string
   placeholder?: string
   isRtl: boolean
+  /** 'stacked' = label above the field; 'inline' = compact mail-style row (label · chips · input). */
+  variant?: 'stacked' | 'inline'
+  resolveAddress?: (text: string) => AddressLookup
+  /** Extra controls rendered at the end of an inline row (e.g. Cc / Bcc toggles). */
+  trailing?: ReactNode
+  autoFocus?: boolean
+  /** actorKeys already chosen in a sibling field (To/Cc/Bcc) — never suggested again. */
+  exclude?: Set<string>
 }) {
+  const L = (en: string, ar: string) => (isRtl ? ar : en)
+  const inputId = useId()
+  const listId = useId()
+  const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [focused, setFocused] = useState(false)
-  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [highlight, setHighlight] = useState(0)
+  const [error, setError] = useState<string | null>(null)
 
   const selectedKeys = useMemo(() => new Set(refs.map(actorKey)), [refs])
   const selectedGroups = useMemo(() => new Set(groupIds), [groupIds])
 
   const q = query.trim().toLowerCase()
-  const matchingPeople = useMemo(
-    () =>
-      options
-        .filter((r) => !selectedKeys.has(actorKey(r)))
-        .filter((r) => !q || resolveLabel(r).toLowerCase().includes(q))
-        .slice(0, 8),
-    [options, selectedKeys, q, resolveLabel],
-  )
-  const matchingGroups = useMemo(
-    () =>
-      groups
-        .filter((g) => !selectedGroups.has(g.id))
-        .filter((g) => !q || g.name.toLowerCase().includes(q))
-        .slice(0, 6),
-    [groups, selectedGroups, q],
-  )
+  const typing = q.length > 0
 
-  const addRef = (r: ActorRef) => {
-    onChangeRefs([...refs, r])
+  const matchingGroups = useMemo(
+    () => (typing ? groups.filter((g) => !selectedGroups.has(g.id) && g.name.toLowerCase().includes(q)).slice(0, 6) : []),
+    [groups, selectedGroups, q, typing],
+  )
+  const matchingPeople = useMemo(
+    () => (typing ? options.filter((r) => !selectedKeys.has(actorKey(r)) && !exclude?.has(actorKey(r)) && resolveLabel(r).toLowerCase().includes(q)).slice(0, 8) : []),
+    [options, selectedKeys, q, typing, resolveLabel, exclude],
+  )
+  type Item = { kind: 'group'; g: PickerGroup } | { kind: 'person'; r: ActorRef }
+  const items: Item[] = [
+    ...matchingGroups.map((g) => ({ kind: 'group' as const, g })),
+    ...matchingPeople.map((r) => ({ kind: 'person' as const, r })),
+  ]
+  // An exact typed address that resolves to someone OUTSIDE the suggestions.
+  const lookup = typing && resolveAddress ? resolveAddress(query.trim()) : null
+  const addressRef = lookup && 'ref' in lookup && !selectedKeys.has(actorKey(lookup.ref)) && !exclude?.has(actorKey(lookup.ref)) && !items.some((it) => it.kind === 'person' && actorKey(it.r) === actorKey(lookup.ref)) ? lookup.ref : null
+  const total = items.length + (addressRef ? 1 : 0)
+  const showList = focused && typing
+  const hi = Math.min(highlight, Math.max(0, total - 1))
+
+  const reset = () => {
     setQuery('')
+    setHighlight(0)
+    setError(null)
+    inputRef.current?.focus()
+  }
+  const addRef = (r: ActorRef) => {
+    if (!selectedKeys.has(actorKey(r))) onChangeRefs([...refs, r])
+    reset()
+  }
+  const addGroup = (id: string) => {
+    if (!selectedGroups.has(id)) onChangeGroupIds([...groupIds, id])
+    reset()
   }
   const removeRef = (k: string) => onChangeRefs(refs.filter((r) => actorKey(r) !== k))
-  const addGroup = (id: string) => {
-    onChangeGroupIds([...groupIds, id])
-    setQuery('')
-  }
   const removeGroup = (id: string) => onChangeGroupIds(groupIds.filter((g) => g !== id))
 
-  const hasChips = refs.length > 0 || groupIds.length > 0
-  const showList = focused && (matchingPeople.length > 0 || matchingGroups.length > 0)
+  const pick = (index: number) => {
+    if (index < items.length) {
+      const it = items[index]
+      if (it.kind === 'group') addGroup(it.g.id)
+      else addRef(it.r)
+    } else if (addressRef) addRef(addressRef)
+  }
 
-  return (
-    <label className="block">
-      <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="text-xs font-semibold text-slate-700">{label}</span>
-        {required && <span className="text-rose-500">*</span>}
-      </div>
+  /** Try to add the typed text as an address (Enter / comma / blur with no suggestion). */
+  const commitTyped = (): boolean => {
+    if (!typing || !resolveAddress) return false
+    const res = resolveAddress(query.trim())
+    if (res && 'ref' in res) {
+      if (exclude?.has(actorKey(res.ref))) {
+        setError(isRtl ? 'هذا المستلم مضاف بالفعل في حقل آخر.' : 'This recipient is already added in another field.')
+        return false
+      }
+      addRef(res.ref)
+      return true
+    }
+    if (res && 'error' in res) setError(res.error)
+    return false
+  }
 
-      {hasChips && (
-        <div className="mb-2 flex flex-wrap gap-1.5">
-          {groupIds.map((id) => {
-            const g = groups.find((x) => x.id === id)
-            return (
-              <span
-                key={id}
-                className="inline-flex items-center gap-1 rounded-full bg-teal-50 py-1 ps-2.5 pe-1 text-xs font-medium text-teal-700"
-              >
-                {g?.node ? <Network size={12} /> : <UsersRound size={12} />}
-                {g?.name ?? id}
-                {g && <span className="text-teal-400">· {g.count}</span>}
-                <button
-                  type="button"
-                  onClick={() => removeGroup(id)}
-                  className="flex h-4 w-4 items-center justify-center rounded-full text-teal-400 transition hover:bg-teal-200 hover:text-teal-700"
-                  aria-label={isRtl ? 'إزالة' : 'Remove'}
-                >
-                  <X size={12} />
-                </button>
-              </span>
-            )
-          })}
-          {refs.map((r) => (
-            <span
-              key={actorKey(r)}
-              className="inline-flex items-center gap-1 rounded-full bg-gate-50 py-1 ps-2.5 pe-1 text-xs font-medium text-gate-700"
-            >
-              <User size={12} />
-              {resolveName(r)}
-              <button
-                type="button"
-                onClick={() => removeRef(actorKey(r))}
-                className="flex h-4 w-4 items-center justify-center rounded-full text-gate-400 transition hover:bg-gate-200 hover:text-gate-700"
-                aria-label={isRtl ? 'إزالة' : 'Remove'}
-              >
-                <X size={12} />
-              </button>
-            </span>
-          ))}
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' && showList && total) {
+      e.preventDefault()
+      setHighlight((h) => (h + 1) % total)
+    } else if (e.key === 'ArrowUp' && showList && total) {
+      e.preventDefault()
+      setHighlight((h) => (h - 1 + total) % total)
+    } else if (e.key === 'Enter' || (e.key === ',' && typing) || (e.key === ';' && typing)) {
+      if (!typing) return
+      e.preventDefault()
+      if (showList && total) pick(hi)
+      else if (!commitTyped() && !resolveAddress) setError(L('No matching account in your directory.', 'لا يوجد حساب مطابق في دليلك.'))
+    } else if (e.key === 'Backspace' && !query) {
+      if (refs.length) removeRef(actorKey(refs[refs.length - 1]))
+      else if (groupIds.length) removeGroup(groupIds[groupIds.length - 1])
+    } else if (e.key === 'Escape' && (typing || error)) {
+      // Close the suggestion list without closing the whole dialog.
+      e.stopPropagation()
+      setQuery('')
+      setError(null)
+    }
+  }
+
+  const chips = (
+    <>
+      {groupIds.map((id) => {
+        const g = groups.find((x) => x.id === id)
+        return (
+          <span key={id} className="rp-chip rp-chip-group" title={g?.name}>
+            {g?.node ? <Network size={12} aria-hidden /> : <UsersRound size={12} aria-hidden />}
+            <span className="rp-chip-text">{g?.name ?? id}</span>
+            {g && <span className="rp-chip-count">{g.count}</span>}
+            <button type="button" onClick={() => removeGroup(id)} aria-label={`${L('Remove', 'إزالة')} ${g?.name ?? ''}`}>
+              <X size={12} />
+            </button>
+          </span>
+        )
+      })}
+      {refs.map((r) => (
+        <span key={actorKey(r)} className={cx('rp-chip', r.kind === 'virtual' ? 'rp-chip-virtual' : 'rp-chip-person')} title={resolveLabel(r)}>
+          {r.kind === 'virtual' ? <Building2 size={12} aria-hidden /> : <User size={12} aria-hidden />}
+          <span className="rp-chip-text">{resolveName(r)}</span>
+          <button type="button" onClick={() => removeRef(actorKey(r))} aria-label={`${L('Remove', 'إزالة')} ${resolveName(r)}`}>
+            <X size={12} />
+          </button>
+        </span>
+      ))}
+    </>
+  )
+
+  const input = (
+    <input
+      ref={inputRef}
+      id={inputId}
+      value={query}
+      autoFocus={autoFocus}
+      autoComplete="off"
+      role="combobox"
+      aria-expanded={showList}
+      aria-controls={listId}
+      aria-autocomplete="list"
+      onChange={(e) => {
+        setQuery(e.target.value)
+        setHighlight(0)
+        setError(null)
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false)
+        if (typing && resolveAddress) {
+          const res = resolveAddress(query.trim())
+          if (res && 'ref' in res && !exclude?.has(actorKey(res.ref))) {
+            if (!selectedKeys.has(actorKey(res.ref))) onChangeRefs([...refs, res.ref])
+            setQuery('')
+          }
+        }
+      }}
+      onKeyDown={onKeyDown}
+      placeholder={refs.length || groupIds.length ? '' : placeholder}
+      className="rp-input"
+    />
+  )
+
+  const list = showList && (
+    <div id={listId} role="listbox" className="rp-list thin-scroll">
+      {items.map((it, i) =>
+        it.kind === 'group' ? (
+          <button
+            key={`g:${it.g.id}`}
+            type="button"
+            role="option"
+            aria-selected={i === hi}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setHighlight(i)}
+            onClick={() => pick(i)}
+            className={cx('rp-option', i === hi && 'rp-option-active')}
+          >
+            {it.g.node ? <Network size={15} className="rp-option-icon rp-icon-group" /> : <UsersRound size={15} className="rp-option-icon rp-icon-group" />}
+            <span className="rp-option-text">{it.g.name}</span>
+            <span className="rp-option-meta">{it.g.count}</span>
+          </button>
+        ) : (
+          <button
+            key={`p:${actorKey(it.r)}`}
+            type="button"
+            role="option"
+            aria-selected={i === hi}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setHighlight(i)}
+            onClick={() => pick(i)}
+            className={cx('rp-option', i === hi && 'rp-option-active')}
+          >
+            {it.r.kind === 'virtual' ? <Building2 size={15} className="rp-option-icon" /> : <User size={15} className="rp-option-icon" />}
+            <span className="rp-option-text">{resolveLabel(it.r)}</span>
+          </button>
+        ),
+      )}
+      {addressRef && (
+        <button
+          type="button"
+          role="option"
+          aria-selected={hi === items.length}
+          onMouseDown={(e) => e.preventDefault()}
+          onMouseEnter={() => setHighlight(items.length)}
+          onClick={() => pick(items.length)}
+          className={cx('rp-option', hi === items.length && 'rp-option-active')}
+        >
+          <AtSign size={15} className="rp-option-icon" />
+          <span className="rp-option-text">{resolveLabel(addressRef)}</span>
+          <span className="rp-option-meta">{L('by address', 'بالعنوان')}</span>
+        </button>
+      )}
+      {total === 0 && (
+        <div className="rp-empty">
+          {resolveAddress
+            ? L('No match in your directory. Type the full internal code or virtual address, then press Enter.', 'لا يوجد تطابق في دليلك. اكتب الكود الداخلي أو العنوان الافتراضي كاملًا ثم اضغط Enter.')
+            : L('No match in your directory.', 'لا يوجد تطابق في دليلك.')}
         </div>
       )}
+    </div>
+  )
 
+  if (variant === 'inline') {
+    return (
+      <div className="rp rp-inline">
+        <label htmlFor={inputId} className="rp-inline-label">
+          {label}
+          {required && <span className="text-rose-500">*</span>}
+        </label>
+        <div className="rp-inline-field" onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); inputRef.current?.focus() } }}>
+          {chips}
+          {input}
+          {list}
+        </div>
+        {trailing && <div className="rp-inline-trailing">{trailing}</div>}
+        {error && <p className="rp-error" role="alert">{error}</p>}
+      </div>
+    )
+  }
+
+  return (
+    <div className="rp rp-stacked">
+      <label htmlFor={inputId} className="mb-1.5 flex items-center gap-1.5">
+        <span className="text-xs font-semibold text-slate-700">{label}</span>
+        {required && <span className="text-rose-500">*</span>}
+      </label>
+      {(refs.length > 0 || groupIds.length > 0) && <div className="mb-2 flex flex-wrap gap-1.5">{chips}</div>}
       <div className="relative">
         <Search size={15} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onFocus={() => {
-            if (blurTimer.current) clearTimeout(blurTimer.current)
-            setFocused(true)
-          }}
-          onBlur={() => {
-            blurTimer.current = setTimeout(() => setFocused(false), 150)
-          }}
-          placeholder={placeholder}
-          className="w-full rounded-2xl border border-slate-200 bg-slate-50/60 py-2.5 ps-9 pe-3.5 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-gate-400 focus:bg-white focus:ring-2 focus:ring-gate-100"
-        />
-
-        {showList && (
-          <div className="absolute z-10 mt-1 max-h-60 w-full overflow-y-auto thin-scroll rounded-2xl border border-slate-200 bg-white py-1 shadow-lg">
-            {matchingGroups.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => addGroup(g.id)}
-                className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm text-slate-700 transition hover:bg-teal-50"
-              >
-                {g.node ? (
-                  <Network size={15} className="shrink-0 text-teal-500" />
-                ) : (
-                  <UsersRound size={15} className="shrink-0 text-teal-500" />
-                )}
-                <span className="min-w-0 flex-1 truncate">{g.name}</span>
-                <span className="shrink-0 text-[11px] text-slate-400">{g.count}</span>
-              </button>
-            ))}
-            {matchingPeople.map((r) => (
-              <button
-                key={actorKey(r)}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => addRef(r)}
-                className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm text-slate-700 transition hover:bg-gate-50"
-              >
-                <User size={15} className="shrink-0 text-gate-500" />
-                <span className="min-w-0 flex-1 truncate">{resolveLabel(r)}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {input}
+        {list}
       </div>
-    </label>
+      {error && <p className="rp-error" role="alert">{error}</p>}
+    </div>
   )
 }

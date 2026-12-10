@@ -35,7 +35,7 @@ import type { Ability } from '@/store'
 import type { ActorRef, Profile, StructureKind, StructureNode, VirtualCharacter } from '@/types'
 import { useResolveActor } from '@/components/identity'
 import { EntityVerificationBadge } from '@/components/VerificationBadge'
-import { personalAddress } from '@/lib/identity'
+import { mergedPermission, personalAddress } from '@/lib/identity'
 import { OrgChart } from '@/components/OrgChart'
 import { StructureEditor } from '@/components/StructureEditor'
 import { ProfileEditor } from '@/components/ProfileEditor'
@@ -82,6 +82,8 @@ export function EntityManage() {
   const delegations = useStore((s) => s.delegations)
   const groups = useStore((s) => s.groups)
   const normals = useStore((s) => s.normals)
+  const normalId = useStore((s) => s.normalId)
+  const setActive = useStore((s) => s.setActive)
 
   const addStructureNode = useStore((s) => s.addStructureNode)
   const removeStructureNode = useStore((s) => s.removeStructureNode)
@@ -137,6 +139,18 @@ export function EntityManage() {
     activeVirtual.entityId === id &&
     (activeVirtual.positionName === 'Administrator' || can('admin.changeVirtualAccount', 'change'))
 
+  // The signed-in person's own accounts that CAN manage this org — offered as a
+  // one-tap switch instead of a dead end (e.g. right after activating a new org).
+  const managerAccounts = !canManage && normalId
+    ? entVirtuals.filter((v) => {
+        if (v.status !== 'active') return false
+        const mine = v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active')
+        if (!mine) return false
+        if (v.positionName === 'Administrator') return true
+        return mergedPermission(profiles.filter((p) => v.profileIds.includes(p.id)), 'admin.changeVirtualAccount').change
+      })
+    : []
+
   if (!canManage) {
     return (
       <div className="p-4 space-y-4 pb-8">
@@ -153,6 +167,15 @@ export function EntityManage() {
             `لعرض أو إدارة ${ent.commercialName}، بدّل إلى حساب المدير (أو حساب افتراضي مُصرَّح له). لا يمكن للحساب الشخصي إدارة البيانات الأساسية للمؤسسة.`,
           )}
         </p>
+        {managerAccounts.length > 0 && (
+          <div className="mx-auto flex max-w-sm flex-col gap-2">
+            {managerAccounts.map((v) => (
+              <Button key={v.id} full onClick={() => setActive({ kind: 'virtual', virtualId: v.id })}>
+                <Shield size={16} /> {L(`Switch to ${v.positionName}`, `التبديل إلى ${v.positionName === 'Administrator' ? 'المدير' : v.positionName}`)}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
     )
   }
@@ -177,7 +200,7 @@ export function EntityManage() {
   }
 
   const tabs: { key: Tab; label: string; n: number }[] = [
-    { key: 'structures', label: t('communicationStructure'), n: entStructures.length },
+    { key: 'structures', label: t('communicationStructure'), n: entStructures.filter((n) => n.level > 0).length },
     { key: 'profiles', label: t('authorization'), n: entProfiles.length },
     { key: 'positions', label: t('positions'), n: entPositions.length },
     { key: 'virtuals', label: L('Virtual Entity', 'الكيان الافتراضي'), n: entVirtuals.length },
@@ -720,6 +743,7 @@ function VirtualRow({
   locked?: boolean
   adminVirtual?: boolean
 }) {
+  const navigate = useNavigate()
   const resolve = useResolveActor()
   const r = resolve({ kind: 'virtual', virtualId: v.id })
   const entTone = v.status === 'active' ? 'green' : v.status === 'blocked' ? 'red' : 'slate'
@@ -756,7 +780,13 @@ function VirtualRow({
       <div className="space-y-1.5">
         <div className="text-[11px] font-semibold text-slate-500">{L('Linked persons', 'الأشخاص المرتبطون')}</div>
         {links.length === 0 ? (
-          <p className="text-[11px] text-slate-400">{L('No linked persons yet — use Link Request.', 'لا يوجد أشخاص مرتبطون — استخدم طلب الربط.')}</p>
+          <p className="text-[11px] text-slate-400">
+            {L('No linked persons yet — use ', 'لا يوجد أشخاص مرتبطون — استخدم ')}
+            <button type="button" onClick={() => navigate('/settings/link-position')} className="font-semibold text-gate-600 hover:underline">
+              {L('Link Request', 'طلب الربط')}
+            </button>
+            .
+          </p>
         ) : (
           links.map((l) => <LinkBox key={l.normalId} v={v} link={l} person={normals.find((n) => n.id === l.normalId)} L={L} t={t} adminVirtual={adminVirtual} />)
         )}

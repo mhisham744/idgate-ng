@@ -38,7 +38,7 @@ import type {
 import { buildSeed } from '@/data/seed'
 import type { AppData } from '@/data/seed'
 import { actorKey, colorFor, mergedPermission, uid } from '@/lib/identity'
-import { TRANSACTIONS, makeInternalCode, nextInternalSeq } from '@/data/reference'
+import { TRANSACTIONS, makeInternalCode, nextInternalSeq, upgradeInternalCode } from '@/data/reference'
 import { useI18n } from '@/i18n'
 
 // Bilingual string for store-originated no-reply system messages.
@@ -63,6 +63,8 @@ export interface NewNormalInput {
   /** Middle name — mandatory. */
   middleName: string
   surname: string
+  /** Mandatory search name (defaults to "First Surname" if blank). */
+  searchName?: string
   gender: 'Male' | 'Female'
   dateOfBirth?: string
   nationality?: import('@/types').Country
@@ -183,14 +185,34 @@ interface State extends AppData {
   /** Choose news relevance: 'auto' (by active personality's industry) or 'all'. */
   setNewsFeedScope: (v: 'auto' | 'all') => void
 
+  /** Whether a person hosts (is actively linked to) a virtual entity. */
+  isHostOf: (virtualId: string, normalId: string) => boolean
+  /** Stamp a ref with the acting host (virtual refs) so shared virtual entities render with the right person. */
+  stamp: (ref: ActorRef) => ActorRef
+
+  // ── follow (Concept Note 5/17) ───────────────────────────────────────────────
+  /** The signed-in person follows another natural person (who must have Follow Me on). */
+  follow: (followeeNormalId: string) => void
+  /** Stop following someone. */
+  unfollow: (followeeNormalId: string) => void
+  /** Remove one of my followers. */
+  removeFollower: (followerNormalId: string) => void
+  /** Turn my "Follow Me" preference on/off. */
+  setFollowMe: (v: boolean) => void
+
   // ── posts ─────────────────────────────────────────────────────────────────────
-  addPost: (body: string, category: Post['category'], audience?: string[], image?: string, link?: import('@/types').PostLink) => void
+  addPost: (body: string, category: Post['category'], audience?: string[], image?: string, link?: import('@/types').PostLink, sharedFrom?: Post['sharedFrom']) => void
+  /** Creator deletes their own post — removed for the sender and every recipient. */
+  deletePost: (postId: string) => void
+  /** "Share now": re-post a received post from the active account, optionally with a comment. */
+  sharePost: (postId: string, comment: string) => void
   /** Set/toggle the active account's reaction on a post (clicking the same kind clears it). */
   reactPost: (postId: string, kind: ReactionKind) => void
   /** Set/toggle the active account's reaction on a reply. */
   reactComment: (postId: string, commentId: string, kind: ReactionKind) => void
   savePost: (postId: string) => void
-  commentPost: (postId: string, body: string) => void
+  /** Comment on a post; pass `parentId` to reply to a comment. */
+  commentPost: (postId: string, body: string, parentId?: string) => void
 
   // ── messages ────────────────────────────────────────────────────────────────
   sendMessage: (input: {
@@ -203,6 +225,8 @@ interface State extends AppData {
     threadId?: string
     /** Author as this identity instead of the active account (unified inbox replies). */
     as?: ActorRef
+    /** Deliver later (ISO). Until then only the sender sees it, under "Scheduled". */
+    scheduledAt?: string
   }) => void
   /** Send a system-generated (auto, non-editable) message from a given sender. */
   sendSystemMessage: (from: ActorRef, to: ActorRef[], subject: string, body: string) => void
@@ -216,7 +240,18 @@ interface State extends AppData {
     /** Author as this identity instead of the active account (unified inbox forwards). */
     as?: ActorRef
   }) => void
-  deleteMessage: (messageId: string) => void
+  /** Move a message to my Trash (per identity; others are unaffected). */
+  deleteMessage: (messageId: string, as?: ActorRef) => void
+  /** Restore a message from my Trash. */
+  restoreMessage: (messageId: string, as?: ActorRef) => void
+  /** Permanently remove a message from my Trash. */
+  purgeMessage: (messageId: string, as?: ActorRef) => void
+  /** Cancel (delete) a still-pending scheduled message — sender only. */
+  cancelScheduled: (messageId: string) => void
+  /** Mark a message unread again for the given identity. */
+  markUnread: (messageId: string, as?: ActorRef) => void
+  /** Move a message under ONE of my labels (replacing my previous label); null = back to the mailbox. */
+  moveMessage: (messageId: string, labelId: string | null) => void
   /** Mark a message read by the given identity (defaults to the active account). */
   markRead: (messageId: string, as?: ActorRef) => void
   /** Toggle the active account's star on a message. */
@@ -340,6 +375,8 @@ interface State extends AppData {
   // ── master data: entities & structures ─────────────────────────────────────────
   registerEntity: (e: Omit<LegalEntity, 'id' | 'status'> & { status?: EntityStatus }) => string
   updateEntity: (id: string, patch: Partial<LegalEntity>) => void
+  /** Discard an unfinished (draft) organization and everything built under it. */
+  discardDraftEntity: (id: string) => void
   activateEntity: (id: string) => void
   addStructureNode: (n: Omit<StructureNode, 'id'>) => string
   removeStructureNode: (id: string) => void
@@ -447,6 +484,46 @@ function descendantSet(structures: StructureNode[], rootId: string): Set<string>
   return out
 }
 
+/**
+ * Recipient lists with every account appearing ONCE across To / Cc / Bcc
+ * (To wins over Cc wins over Bcc) and the sender removed — whether an account was
+ * picked individually, through a group, or through a structure node.
+ */
+function uniqueRecipients(from: ActorRef, to: ActorRef[], cc?: ActorRef[], bcc?: ActorRef[]) {
+  const seen = new Set<string>([actorKey(from)])
+  const take = (arr?: ActorRef[]) => {
+    const out: ActorRef[] = []
+    for (const r of arr ?? []) {
+      const k = actorKey(r)
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push(r.kind === 'virtual' ? { kind: 'virtual', virtualId: r.virtualId } : { kind: 'normal', normalId: r.normalId })
+    }
+    return out
+  }
+  const toOut = take(to)
+  const ccOut = take(cc)
+  const bccOut = take(bcc)
+  return { to: toOut, cc: ccOut, bcc: bccOut }
+}
+
+/**
+ * Bring any data blob (persisted localStorage OR a remote shared-world doc that
+ * may predate this build) up to the current shape. Idempotent; mutates and returns.
+ */
+export function normalizeData<T extends Record<string, any>>(data: T): T {
+  if (!data) return data
+  if (Array.isArray(data.normals)) {
+    ;(data as any).normals = data.normals.map((n: any) => {
+      const searchName = (n.searchName ?? '').trim() || `${n.firstName ?? ''} ${n.surname ?? ''}`.trim()
+      const internalCode = upgradeInternalCode(n.internalCode, n.firstName ?? '', n.surname ?? '')
+      return searchName === n.searchName && internalCode === n.internalCode ? n : { ...n, searchName, internalCode }
+    })
+  }
+  if (!Array.isArray(data.follows)) (data as any).follows = []
+  return data
+}
+
 export const useStore = create<State>()(
   persist(
     (set, get) => ({
@@ -484,11 +561,22 @@ export const useStore = create<State>()(
         return (normalId && newsFeedByNormal[normalId]) || DEFAULT_NEWS_PREFS
       },
       presenceOf: (ref) => {
-        const normalId = ref.kind === 'normal' ? ref.normalId : get().virtual(ref.virtualId)?.linkedNormalId
+        const normalId = ref.kind === 'normal' ? ref.normalId : ref.hostNormalId ?? get().virtual(ref.virtualId)?.linkedNormalId
         return (normalId && get().presenceByNormal[normalId]) || 'active'
       },
       entity: (id) => get().entities.find((e) => e.id === id),
       virtual: (id) => get().virtuals.find((v) => v.id === id),
+      isHostOf: (virtualId, normalId) => {
+        const v = get().virtuals.find((x) => x.id === virtualId)
+        if (!v) return false
+        return v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active')
+      },
+      stamp: (ref) => {
+        if (ref.kind !== 'virtual') return { kind: 'normal', normalId: ref.normalId }
+        const me = get().normalId
+        const host = ref.hostNormalId ?? (me && get().isHostOf(ref.virtualId, me) ? me : undefined)
+        return host ? { kind: 'virtual', virtualId: ref.virtualId, hostNormalId: host } : { kind: 'virtual', virtualId: ref.virtualId }
+      },
       profilesForVirtual: (v) => get().profiles.filter((p) => v.profileIds.includes(p.id)),
       can: (key, ability = 'create') => {
         const { active } = get()
@@ -667,6 +755,7 @@ export const useStore = create<State>()(
         // Internal-code sequence is per COUNTRY and monotonic (max+1), so a later
         // nationality edit can never regenerate an already-used code.
         const seq = nextInternalSeq(get().normals, nationality)
+        const searchName = (input.searchName ?? '').trim() || `${input.firstName.trim()} ${input.surname.trim()}`.trim()
         const nationalities = [nationality, input.nationality2, input.nationality3].filter(
           (c, i, arr): c is import('@/types').Country => !!c && arr.indexOf(c) === i,
         )
@@ -675,6 +764,8 @@ export const useStore = create<State>()(
           firstName: input.firstName.trim(),
           middleName: input.middleName.trim(),
           surname: input.surname.trim(),
+          searchName,
+          followMe: false,
           fullName,
           gender: input.gender,
           dateOfBirth: input.dateOfBirth,
@@ -684,7 +775,7 @@ export const useStore = create<State>()(
           address1: input.address1?.trim() || undefined,
           nationalId: input.nationalId?.trim() || undefined,
           passports: input.passport?.trim() ? [input.passport.trim()] : undefined,
-          internalCode: makeInternalCode(nationality, input.city, seq),
+          internalCode: makeInternalCode(nationality, input.city, seq, input.firstName, input.surname),
           motherTongue: input.motherTongue ?? 'Arabic',
           motherTongueLevel: input.motherTongueLevel ?? 'Fluent',
           languages: input.languages,
@@ -751,15 +842,40 @@ export const useStore = create<State>()(
       },
 
       // ── posts ──────────────────────────────────────────────────────────────────
-      addPost: (body, category, audience, image, link) => {
+      follow: (followee) => {
+        const me = get().normalId
+        if (!me || me === followee) return
+        const target = get().normals.find((n) => n.id === followee)
+        if (!target?.followMe) return
+        if ((get().follows ?? []).some((f) => f.followerNormalId === me && f.followeeNormalId === followee)) return
+        set((s) => ({ follows: [...(s.follows ?? []), { id: uid('fl'), followerNormalId: me, followeeNormalId: followee, createdAt: new Date().toISOString() }] }))
+      },
+      unfollow: (followee) => {
+        const me = get().normalId
+        if (!me) return
+        set((s) => ({ follows: (s.follows ?? []).filter((f) => !(f.followerNormalId === me && f.followeeNormalId === followee)) }))
+      },
+      removeFollower: (follower) => {
+        const me = get().normalId
+        if (!me) return
+        set((s) => ({ follows: (s.follows ?? []).filter((f) => !(f.followerNormalId === follower && f.followeeNormalId === me)) }))
+      },
+      setFollowMe: (v) => {
+        const me = get().normalId
+        if (!me) return
+        set((s) => ({ normals: s.normals.map((n) => (n.id === me ? { ...n, followMe: v } : n)) }))
+      },
+
+      addPost: (body, category, audience, image, link, sharedFrom) => {
         const { active } = get()
         if (!active) return
         const post: Post = {
           id: uid('post'),
-          author: active as ActorRef,
+          author: get().stamp(active as ActorRef),
           body,
           image,
           link,
+          sharedFrom,
           category,
           createdAt: new Date().toISOString(),
           reactionsBy: {},
@@ -768,6 +884,21 @@ export const useStore = create<State>()(
           audience: audience && audience.length ? audience : undefined,
         }
         set((s) => ({ posts: [post, ...s.posts] }))
+      },
+      deletePost: (postId) => {
+        const p = get().posts.find((x) => x.id === postId)
+        if (!p) return
+        // Only the creator (any identity the signed-in person acts through) may delete.
+        if (!get().myActorKeys().includes(actorKey(p.author))) return
+        set((s) => ({ posts: s.posts.filter((x) => x.id !== postId) }))
+      },
+      sharePost: (postId, comment) => {
+        const src = get().posts.find((x) => x.id === postId)
+        if (!src) return
+        // Sharing a share embeds the ORIGINAL post, not a chain of wrappers.
+        const original = src.sharedFrom ?? { postId: src.id, author: src.author, body: src.body, image: src.image, link: src.link, createdAt: src.createdAt }
+        // A restricted post stays restricted when re-shared.
+        get().addPost(comment.trim(), src.category, src.audience && src.audience.length ? src.audience : undefined, undefined, undefined, original)
       },
       reactPost: (postId, kind) => {
         const { active } = get()
@@ -815,9 +946,10 @@ export const useStore = create<State>()(
           ),
         }))
       },
-      commentPost: (postId, body) => {
+      commentPost: (postId, body, parentId) => {
         const { active } = get()
         if (!active || !body.trim()) return
+        const author = get().stamp(active as ActorRef)
         set((s) => ({
           posts: s.posts.map((p) =>
             p.id === postId
@@ -825,7 +957,7 @@ export const useStore = create<State>()(
                   ...p,
                   comments: [
                     ...p.comments,
-                    { id: uid('c'), author: active as ActorRef, body, createdAt: new Date().toISOString(), reactionsBy: {} },
+                    { id: uid('c'), author, body: body.trim(), createdAt: new Date().toISOString(), reactionsBy: {}, ...(parentId ? { parentId } : {}) },
                   ],
                 }
               : p,
@@ -834,24 +966,30 @@ export const useStore = create<State>()(
       },
 
       // ── messages ─────────────────────────────────────────────────────────────
-      sendMessage: ({ to, cc, bcc, subject, body, attachments, threadId, as }) => {
+      sendMessage: ({ to, cc, bcc, subject, body, attachments, threadId, as, scheduledAt }) => {
         const { active } = get()
-        const from = (as ?? active) as ActorRef | null
-        if (!from) return
-        const clean = (arr?: ActorRef[]) => (arr && arr.length ? dedupeRefs(arr) : undefined)
+        const raw = (as ?? active) as ActorRef | null
+        if (!raw) return
+        const from = get().stamp(raw)
+        const lists = uniqueRecipients(from, to, cc, bcc)
+        if (lists.to.length + lists.cc.length + lists.bcc.length === 0) return
+        // The subject is fixed for the whole thread: replies inherit the original.
+        const thread = threadId ? get().messages.filter((m) => m.threadId === threadId) : []
+        const original = thread.length ? thread.reduce((a, b) => (a.createdAt <= b.createdAt ? a : b)) : undefined
         const msg: Message = {
           id: uid('m'),
           threadId: threadId ?? uid('t'),
           from,
-          to: dedupeRefs(to),
-          cc: clean(cc),
-          bcc: clean(bcc),
-          subject,
+          to: lists.to,
+          cc: lists.cc.length ? lists.cc : undefined,
+          bcc: lists.bcc.length ? lists.bcc : undefined,
+          subject: original ? original.subject : subject,
           body,
           createdAt: new Date().toISOString(),
           readBy: [actorKey(from)],
           savedBy: [],
           attachments: attachments && attachments.length ? attachments : undefined,
+          scheduledAt: scheduledAt && new Date(scheduledAt).getTime() > Date.now() ? new Date(scheduledAt).toISOString() : undefined,
         }
         set((s) => ({ messages: [msg, ...s.messages] }))
       },
@@ -872,9 +1010,11 @@ export const useStore = create<State>()(
       },
       forwardMessage: ({ source, to, cc, bcc, body, attachments, as }) => {
         const { active } = get()
-        const from = (as ?? active) as ActorRef | null
-        if (!from) return
-        const clean = (arr?: ActorRef[]) => (arr && arr.length ? dedupeRefs(arr) : undefined)
+        const raw = (as ?? active) as ActorRef | null
+        if (!raw) return
+        const from = get().stamp(raw)
+        const lists = uniqueRecipients(from, to, cc, bcc)
+        if (lists.to.length + lists.cc.length + lists.bcc.length === 0) return
         const subject = source.subject.startsWith('Fwd: ') ? source.subject : `Fwd: ${source.subject}`
         const quoted = `\n\n——————\n${source.body}`
         // Carry the original's attachments and append any the user adds while forwarding.
@@ -883,9 +1023,9 @@ export const useStore = create<State>()(
           id: uid('m'),
           threadId: uid('t'),
           from,
-          to: dedupeRefs(to),
-          cc: clean(cc),
-          bcc: clean(bcc),
+          to: lists.to,
+          cc: lists.cc.length ? lists.cc : undefined,
+          bcc: lists.bcc.length ? lists.bcc : undefined,
           subject,
           body: (body?.trim() ? body.trim() : '') + quoted,
           createdAt: new Date().toISOString(),
@@ -895,16 +1035,66 @@ export const useStore = create<State>()(
         }
         set((s) => ({ messages: [msg, ...s.messages] }))
       },
-      deleteMessage: (messageId) => {
-        const { active } = get()
-        if (!active) return
-        const k = actorKey(active)
+      deleteMessage: (messageId, as) => {
+        const who = as ?? get().active
+        if (!who) return
+        const k = actorKey(who)
         set((s) => ({
           messages: s.messages.map((m) =>
             m.id === messageId && !(m.deletedBy ?? []).includes(k)
               ? { ...m, deletedBy: [...(m.deletedBy ?? []), k] }
               : m,
           ),
+        }))
+      },
+      restoreMessage: (messageId, as) => {
+        const who = as ?? get().active
+        if (!who) return
+        const k = actorKey(who)
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === messageId ? { ...m, deletedBy: (m.deletedBy ?? []).filter((x) => x !== k) } : m,
+          ),
+        }))
+      },
+      purgeMessage: (messageId, as) => {
+        const who = as ?? get().active
+        if (!who) return
+        const k = actorKey(who)
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === messageId && !(m.purgedBy ?? []).includes(k)
+              ? { ...m, purgedBy: [...(m.purgedBy ?? []), k], deletedBy: [...new Set([...(m.deletedBy ?? []), k])] }
+              : m,
+          ),
+        }))
+      },
+      cancelScheduled: (messageId) => {
+        const m = get().messages.find((x) => x.id === messageId)
+        if (!m || !m.scheduledAt || new Date(m.scheduledAt).getTime() <= Date.now()) return
+        if (!get().myActorKeys().includes(actorKey(m.from))) return
+        set((s) => ({ messages: s.messages.filter((x) => x.id !== messageId) }))
+      },
+      markUnread: (messageId, as) => {
+        const who = as ?? get().active
+        if (!who) return
+        const k = actorKey(who)
+        set((s) => ({
+          messages: s.messages.map((m) => (m.id === messageId ? { ...m, readBy: m.readBy.filter((x) => x !== k) } : m)),
+        }))
+      },
+      moveMessage: (messageId, labelId) => {
+        const me = get().normalId
+        if (!me) return
+        const mine = new Set(get().labels.filter((l) => l.ownerNormalId === me).map((l) => l.id))
+        set((s) => ({
+          messages: s.messages.map((m) => {
+            if (m.id !== messageId) return m
+            // Keep other people's labels; replace MY label so the message lives in one place only.
+            const others = (m.labelIds ?? []).filter((x) => !mine.has(x))
+            const next = labelId ? [...others, labelId] : others
+            return { ...m, labelIds: next.length ? next : undefined }
+          }),
         }))
       },
       markRead: (messageId, as) => {
@@ -1027,7 +1217,7 @@ export const useStore = create<State>()(
         const note: Notification = {
           id: uid('nt'),
           kind,
-          from: active as ActorRef,
+          from: get().stamp(active as ActorRef),
           to: recipients.map((r) => r.ref),
           subject,
           body,
@@ -1164,7 +1354,7 @@ export const useStore = create<State>()(
                   {
                     id: uid('nte'),
                     at,
-                    by: who as ActorRef,
+                    by: get().stamp(who as ActorRef),
                     type: 'message' as const,
                     text: text.trim(),
                     attachments: attachments && attachments.length ? attachments : undefined,
@@ -1671,6 +1861,19 @@ export const useStore = create<State>()(
       },
       updateEntity: (id, patch) =>
         set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, ...patch } : e)) })),
+      discardDraftEntity: (id) => {
+        const e = get().entities.find((x) => x.id === id)
+        if (!e || e.status !== 'draft' || e.adminNormalId !== get().normalId) return
+        set((s) => ({
+          entities: s.entities.filter((x) => x.id !== id),
+          structures: s.structures.filter((x) => x.entityId !== id),
+          profiles: s.profiles.filter((x) => x.entityId !== id),
+          delegations: s.delegations.filter((x) => x.entityId !== id),
+          positions: s.positions.filter((x) => x.entityId !== id),
+          virtuals: s.virtuals.filter((x) => x.entityId !== id),
+          groups: s.groups.filter((x) => x.entityId !== id),
+        }))
+      },
       activateEntity: (id) =>
         set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, status: 'active' } : e)) })),
       addStructureNode: (n) => {
@@ -1959,6 +2162,7 @@ export const useStore = create<State>()(
           linkRequests: [],
           credentials: [],
           tawkeels: [],
+          follows: [],
           normalId: null,
           active: null,
           onboarded: false,
@@ -1969,7 +2173,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'idgate.app',
-      version: 9,
+      version: 10,
       // v2: notifications gained per-recipient status + private threads.
       // v3: added communicationAreas; groups gained positionNames[] (from single positionName).
       // v4: structure node codes are strings (hierarchical); coerce any legacy numeric codes.
@@ -2042,6 +2246,8 @@ export const useStore = create<State>()(
             persisted.newsFeedByNormal = {}
           }
         }
+        // v10 (Concept Note 5/17): search names, new internal-code format, follows.
+        if (persisted && from < 10) normalizeData(persisted)
         return persisted
       },
       // Persist everything; strip attachment preview blobs (dataUrl) before writing so

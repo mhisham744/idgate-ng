@@ -8,6 +8,7 @@ import { personalAddress, virtualAddress } from '@/lib/identity'
 import { addToWallet, walletEnabled } from '@/lib/wallet'
 import { Button, Card } from '@/ui/primitives'
 import { AccountSwitcher } from '@/components/AccountSwitcher'
+import { hostFor } from '@/components/identity'
 import './classic-workspace.css'
 
 /**
@@ -30,14 +31,17 @@ export function IDGateCodeCard() {
 
   const vc = active?.kind === 'virtual' ? virtual(active.virtualId) : undefined
   const ent = vc ? entity(vc.entityId) : undefined
-  const host = vc?.linkedNormalId ? normals.find((n) => n.id === vc.linkedNormalId) : undefined
+  const viewer = useStore((s) => s.normalId)
+  // A shared virtual entity shows the SIGNED-IN holder's address, not the first linked person's.
+  const hostId = vc ? hostFor(vc, {}, viewer) : null
+  const host = hostId ? normals.find((n) => n.id === hostId) : undefined
   const eligible =
     active?.kind === 'virtual' && vc?.status === 'active' && can('tool.idgateCode') && !!vc && !!ent
 
   // Personal accounts, and unlinked/blocked virtuals, show nothing here.
   if (!eligible) return null
 
-  const address = virtualAddress(vc!, ent!, host)
+  const address = virtualAddress({ ...vc!, linkedNormalId: host?.id ?? null }, ent!, host)
   const accent = ent!.logoColor
 
   const showWallet = walletEnabled && can('tool.idgatePass')

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { FR, DE } from './extra'
 
 export type Lang = 'en' | 'ar'
 
@@ -431,15 +432,32 @@ export const STRINGS: Dict = {
   hireDesc: { en: 'Hiring mints a role identity and issues an employment credential.', ar: 'التوظيف ينشئ هوية وظيفية ويُصدر شهادة عمل.' },
 }
 
-export function tr(key: keyof typeof STRINGS | string, lang: Lang): string {
+/** UI language offered in Preferences. Domain/bilingual content follows `Lang`
+ *  (French/German read the English side of bilingual labels); dictionary strings
+ *  (`t()`) are fully translated for all four. */
+export type UiLang = 'ar' | 'en' | 'fr' | 'de'
+export const UI_LANGS: { key: UiLang; label: string }[] = [
+  { key: 'ar', label: 'العربية' },
+  { key: 'en', label: 'English' },
+  { key: 'fr', label: 'Français' },
+  { key: 'de', label: 'Deutsch' },
+]
+
+export function tr(key: keyof typeof STRINGS | string, lang: Lang, ui: UiLang = lang): string {
   const entry = STRINGS[key as string]
   if (!entry) return key as string
+  if (ui === 'fr') return FR[key as string] ?? entry.en
+  if (ui === 'de') return DE[key as string] ?? entry.en
   return entry[lang]
 }
 
 interface I18nStore {
+  /** Content language for bilingual (EN/AR) labels — 'ar' only when the UI is Arabic. */
   lang: Lang
+  /** The chosen UI language. */
+  ui: UiLang
   setLang: (l: Lang) => void
+  setUi: (u: UiLang) => void
   toggle: () => void
 }
 
@@ -447,18 +465,29 @@ export const useI18n = create<I18nStore>()(
   persist(
     (set, get) => ({
       lang: 'en',
-      setLang: (lang) => set({ lang }),
-      toggle: () => set({ lang: get().lang === 'en' ? 'ar' : 'en' }),
+      ui: 'en',
+      setLang: (lang) => set({ lang, ui: lang }),
+      setUi: (ui) => set({ ui, lang: ui === 'ar' ? 'ar' : 'en' }),
+      toggle: () => {
+        const next = get().lang === 'en' ? 'ar' : 'en'
+        set({ lang: next, ui: next })
+      },
     }),
-    { name: 'idgate.lang' },
+    {
+      name: 'idgate.lang',
+      version: 1,
+      // v1: added `ui` (4 languages). Older stores only had `lang`.
+      migrate: (persisted: any) => ({ ...persisted, ui: persisted?.ui ?? persisted?.lang ?? 'en' }),
+    },
   ),
 )
 
-/** Convenience hook returning `{ lang, t, dir, isRtl }`. */
+/** Convenience hook returning `{ lang, ui, t, dir, isRtl }`. */
 export function useLang() {
   const lang = useI18n((s) => s.lang)
-  const t = (key: keyof typeof STRINGS | string) => tr(key, lang)
-  return { lang, t, dir: lang === 'ar' ? ('rtl' as const) : ('ltr' as const), isRtl: lang === 'ar' }
+  const ui = useI18n((s) => s.ui) ?? lang
+  const t = (key: keyof typeof STRINGS | string) => tr(key, lang, ui)
+  return { lang, ui, t, dir: lang === 'ar' ? ('rtl' as const) : ('ltr' as const), isRtl: lang === 'ar' }
 }
 
 /** Pick the right side of a bilingual label. */

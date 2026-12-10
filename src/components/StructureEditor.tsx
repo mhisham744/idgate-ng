@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { Layers, Plus, Trash2, Pencil, Check, X } from 'lucide-react'
 import { useStore } from '@/store'
 import { bl } from '@/i18n'
@@ -61,6 +61,19 @@ export function StructureEditor({
     setAddParent(null)
   }
 
+  // Enter submits, Escape cancels (IME composition is left alone).
+  const onKey = (submit: () => void, cancel?: () => void) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      submit()
+    } else if (e.key === 'Escape' && cancel) {
+      e.preventDefault()
+      e.stopPropagation()
+      cancel()
+    }
+  }
+
   const submitRename = () => {
     if (editId && editText.trim()) renameStructureNode(editId, editText.trim())
     setEditId(null)
@@ -73,7 +86,7 @@ export function StructureEditor({
         <span className="font-mono text-[10px] text-gate-700" dir="ltr">{n.code}</span>
         {editId === n.id ? (
           <>
-            <Input value={editText} onChange={(e) => setEditText(e.target.value)} className="h-7 flex-1 py-0" />
+            <Input autoFocus value={editText} onChange={(e) => setEditText(e.target.value)} onKeyDown={onKey(submitRename, () => setEditId(null))} className="h-7 flex-1 py-0" />
             <button onClick={submitRename} className="rounded-full p-1 text-emerald-500 hover:bg-emerald-50">
               <Check size={13} />
             </button>
@@ -106,7 +119,7 @@ export function StructureEditor({
       </div>
       {addParent === n.id && (
         <div className="flex items-center gap-2 py-1" style={{ paddingInlineStart: (n.level + 1) * 14 }}>
-          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={L('Child node…', 'عقدة فرعية…')} />
+          <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey(() => submitAdd(n.id, n.level + 1), () => { setAddParent(null); setText('') })} placeholder={L('Child node…', 'عقدة فرعية…')} />
           <Button size="sm" variant="secondary" onClick={() => submitAdd(n.id, n.level + 1)}>
             <Plus size={14} />
           </Button>
@@ -131,6 +144,7 @@ export function StructureEditor({
         <Input
           value={addParent === null ? text : ''}
           onChange={(e) => { setAddParent(null); setText(e.target.value) }}
+          onKeyDown={onKey(() => submitAdd(null, 1))}
           placeholder={L('Add level-1 node…', 'إضافة عقدة مستوى ١…')}
         />
         <Button size="sm" variant="secondary" onClick={() => submitAdd(null, 1)}>

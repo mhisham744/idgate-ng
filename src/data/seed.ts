@@ -45,6 +45,8 @@ export interface AppData {
   /** Strategy edition — verifiable credentials & digital tawkeels. */
   credentials: Credential[]
   tawkeels: Tawkeel[]
+  /** Follow relations between natural persons (Concept Note 5/17). */
+  follows: import('@/types').Follow[]
 }
 
 // time helpers (runtime app code — Date is fine here)
@@ -169,7 +171,8 @@ export function buildSeed(): AppData {
       gender: 'Male', dateOfBirth: '1985-04-12',
       nationalities: ['Egypt'], residenceCountry: 'Egypt', city: 'Cairo', address1: 'Zamalek, Cairo',
       nationalId: '28504120100913', passports: ['A1234567'],
-      internalCode: '20-CAI-000000000001',
+      internalCode: 'Hossam.Fouad@IDGate.20000000000001',
+      searchName: 'Hossam Fouad', followMe: true,
       verification: { level: 'authority', contact: true, document: true, liveness: true, registry: true, verifiedAt: '2021-03-02T09:00:00Z' },
       motherTongue: 'Arabic',
       languages: [{ language: 'English', level: 'Fluent' }, { language: 'French', level: 'Average' }],
@@ -185,7 +188,8 @@ export function buildSeed(): AppData {
       gender: 'Male', dateOfBirth: '1990-09-03',
       nationalities: ['Egypt'], residenceCountry: 'Egypt', city: 'Giza', address1: 'Dokki, Giza',
       nationalId: '29009030101234',
-      internalCode: '20-GIZ-000000000002',
+      internalCode: 'Mohamed.Hisham@IDGate.20000000000002',
+      searchName: 'Mohamed Hisham', followMe: false,
       verification: { level: 'verified', contact: true, document: true, liveness: true, registry: true, verifiedAt: '2022-07-18T14:30:00Z' },
       motherTongue: 'Arabic',
       languages: [{ language: 'English', level: 'Fluent' }],
@@ -201,7 +205,8 @@ export function buildSeed(): AppData {
       gender: 'Female', dateOfBirth: '1996-01-22',
       nationalities: ['Egypt'], residenceCountry: 'Egypt', city: 'Cairo',
       nationalId: '29601220102345',
-      internalCode: '20-CAI-000000000003',
+      internalCode: 'Sara.Adel@IDGate.20000000000003',
+      searchName: 'Sara Adel', followMe: true,
       verification: { level: 'verified', contact: true, document: true, liveness: true, registry: true, verifiedAt: '2023-11-05T10:15:00Z' },
       motherTongue: 'Arabic',
       languages: [{ language: 'English', level: 'Fluent' }, { language: 'German', level: 'Basic' }],
@@ -657,6 +662,7 @@ export function buildSeed(): AppData {
 
   return {
     normals, communicationAreas, entities, structures, profiles, delegations, positions, virtuals, groups,
+    follows: [],
     posts, messages, labels, drafts, notifications, vacancies, contactRequests, linkRequests: [],
     credentials, tawkeels,
   }

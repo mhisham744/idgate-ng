@@ -75,6 +75,10 @@ export function VirtualEntityForm({
         location: 'contacts',
         linkedNormalId: null,
       })
+      // Reset so the next "Add" starts clean (prevents accidental duplicates).
+      setPosId('')
+      setProfId('')
+      setNodes({})
     }
     onDone?.()
   }

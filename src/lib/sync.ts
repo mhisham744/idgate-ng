@@ -1,4 +1,4 @@
-import { useStore } from '@/store'
+import { useStore, normalizeData } from '@/store'
 
 /**
  * Cross-device shared-world sync (Strategy edition).
@@ -91,7 +91,8 @@ function applyRemote(data: Record<string, any> | null) {
   if (!data) return
   applyingRemote = true
   try {
-    const merged = keepLocalBinaries(data)
+    // The shared doc may predate this build — bring it to the current shape first.
+    const merged = keepLocalBinaries(normalizeData({ ...data }))
     useStore.setState(merged as Partial<Store>)
     // Land a fresh second device inside the app: shared world says onboarded but
     // this device isn't signed in as anyone yet.

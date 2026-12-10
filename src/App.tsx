@@ -68,6 +68,7 @@ export default function App() {
   const onboarded = useStore((s) => s.onboarded)
   const normalId = useStore((s) => s.normalId)
   const lang = useI18n((s) => s.lang)
+  const ui = useI18n((s) => s.ui)
   const theme = useTheme((s) => s.theme)
 
   // Strategy edition: fill integrity hashes for seeded credentials/tawkeels once.
@@ -85,9 +86,9 @@ export default function App() {
 
   // Reflect language on <html> for global dir + font.
   useEffect(() => {
-    document.documentElement.lang = lang
+    document.documentElement.lang = ui ?? lang
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
-  }, [lang])
+  }, [lang, ui])
 
   // Reflect appearance on <html> — Tailwind's `dark:` variants key off `.dark`.
   useEffect(() => {

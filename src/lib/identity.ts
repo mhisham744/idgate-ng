@@ -13,7 +13,10 @@ import type {
 let _seq = 1
 export function uid(prefix = 'id'): string {
   _seq += 1
-  return `${prefix}_${_seq.toString(36)}_${Math.floor(performance.now() % 1e6).toString(36)}`
+  // Counter + time + randomness: unique across reloads and devices (the shared
+  // world syncs ids between devices, so a per-load counter alone could collide).
+  const rand = Math.floor(Math.random() * 36 ** 4).toString(36).padStart(4, '0')
+  return `${prefix}_${Date.now().toString(36)}${_seq.toString(36)}_${rand}`
 }
 
 /** A stable string key for an account/actor (used for readBy / reactedBy sets). */

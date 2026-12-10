@@ -3,7 +3,7 @@ import { useStore } from '@/store'
 import { actorKey } from '@/lib/identity'
 import { useLang, bl } from '@/i18n'
 import { STRUCTURE_LABELS } from '@/data/reference'
-import type { ActorRef, Group, LegalEntity, Message, Notification, NoteRecipient, StructureKind, StructureNode } from '@/types'
+import type { ActorRef, Group, LegalEntity, Message, Notification, NoteRecipient, Post, StructureKind, StructureNode } from '@/types'
 
 const STRUCTURE_KINDS: StructureKind[] = ['corporate', 'relation', 'organization', 'geographical']
 const emptyStructureNodes = (): Record<StructureKind, StructureNode[]> => ({ corporate: [], relation: [], organization: [], geographical: [] })
@@ -31,6 +31,16 @@ export interface MyInbox {
   incomingContacts: import('@/types').ContactRequest[]
   /** Link requests awaiting MY approval (I'm the target person). */
   incomingLinks: import('@/types').LinkRequest[]
+}
+
+/** A scheduled message is delivered once its time arrives (until then only its sender sees it). */
+export function isDelivered(m: Message, now = Date.now()): boolean {
+  return !m.scheduledAt || new Date(m.scheduledAt).getTime() <= now
+}
+
+/** The time a message counts as sent (its schedule time once delivered). */
+export function sentAt(m: Message): string {
+  return m.scheduledAt ?? m.createdAt
 }
 
 const anyKey = (refs: ActorRef[] | undefined, keys: Set<string>) =>
@@ -99,8 +109,10 @@ export function useMyInbox(): MyInbox {
 
     const addressedToMe = (m: Message) =>
       anyKey(m.to, keys) || anyKey(m.cc, keys) || anyKey(m.bcc, keys)
+    const now = Date.now()
     const unreadMessages = messages.filter(
       (m) =>
+        isDelivered(m, now) &&
         addressedToMe(m) &&
         !keys.has(actorKey(m.from)) &&
         !m.readBy.some((k) => keys.has(k)) &&
@@ -246,17 +258,20 @@ export function useDirectory(): Directory {
       return !!myKey && groupRecipients(g.id).some((r) => actorKey(r) === myKey)
     })
 
-    // Child structure nodes (virtual only) across every org in the active virtual's
-    // communication area, bucketed by kind (level>0 = real child nodes, not roots).
+    // Structure nodes (virtual only), per kind: the node the active virtual entity
+    // is placed at in that structure, plus the level directly BELOW it only
+    // (Concept Note 5/17). Higher levels and siblings are not shown.
     const structureNodes = emptyStructureNodes()
     if (active.kind === 'virtual') {
-      const areaId = areaOf(active)
-      if (areaId) {
-        const areaEntityIds = new Set(entities.filter((e) => e.communicationAreaId === areaId).map((e) => e.id))
-        for (const n of structures) {
-          if (n.level > 0 && areaEntityIds.has(n.entityId) && STRUCTURE_KINDS.includes(n.kind)) {
-            structureNodes[n.kind].push(n)
-          }
+      const v = virtual(active.virtualId)
+      if (v) {
+        for (const kind of STRUCTURE_KINDS) {
+          const ownId = v.structure[kind]
+          if (!ownId) continue
+          const own = structures.find((n) => n.id === ownId)
+          if (!own) continue
+          structureNodes[kind].push(own)
+          for (const n of structures) if (n.parentId === own.id && n.kind === kind) structureNodes[kind].push(n)
         }
       }
     }
@@ -295,4 +310,109 @@ export function useRecipientSources() {
         : groupRecipients(id).filter((r) => actorKey(r) !== meKey)
     return { options, pickerGroups, expandGroup }
   }, [dir, meKey, groupRecipients, nodeRecipients, lang])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Home feed — which posts each account sees (Concept Note 5/17).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Posts visible to the identities in scope (the Unified-inbox setting drives the
+ * scope exactly like Messages: unified → person + every owned virtual; off → the
+ * active account only, so personal and virtual feeds are independent).
+ *
+ * An account sees a post when it:
+ *  • authored it; or
+ *  • is in the post's explicit audience; or — for network posts (no audience) —
+ *  • is connected to the author: an accepted contact, a virtual sharing the
+ *    author's communication area, or (personal accounts) a follower of the author.
+ */
+export function useFeed(): Post[] {
+  const keys = useInboxScopeKeys()
+  const posts = useStore((s) => s.posts)
+  const contactRequests = useStore((s) => s.contactRequests)
+  const follows = useStore((s) => s.follows)
+  const virtuals = useStore((s) => s.virtuals)
+  const entities = useStore((s) => s.entities)
+
+  return useMemo(() => {
+    const areaOfKey = (k: string): string | undefined => {
+      if (!k.startsWith('v:')) return undefined
+      const v = virtuals.find((x) => x.id === k.slice(2))
+      if (!v || v.status !== 'active') return undefined
+      return entities.find((e) => e.id === v.entityId)?.communicationAreaId
+    }
+    const contacts = new Set<string>()
+    for (const c of contactRequests) {
+      if (c.status !== 'accepted') continue
+      const a = actorKey(c.from)
+      const b = actorKey(c.to)
+      contacts.add(`${a}|${b}`)
+      contacts.add(`${b}|${a}`)
+    }
+    const following = new Set((follows ?? []).map((f) => `n:${f.followerNormalId}|n:${f.followeeNormalId}`))
+    const myAreas = new Set([...keys].map(areaOfKey).filter(Boolean) as string[])
+
+    const reaches = (p: Post): boolean => {
+      const author = actorKey(p.author)
+      if (keys.has(author)) return true
+      if (p.audience) return p.audience.some((k) => keys.has(k))
+      for (const k of keys) {
+        if (contacts.has(`${k}|${author}`)) return true
+        if (following.has(`${k}|${author}`)) return true
+      }
+      const area = areaOfKey(author)
+      return !!area && myAreas.has(area)
+    }
+    return posts.filter(reaches).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }, [keys, posts, contactRequests, follows, virtuals, entities])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Manual addressing — reach an account that is NOT in the directory by typing its
+// address: the internal code of a personal account, or the full address of a
+// virtual account (Concept Note 6/17).
+// ─────────────────────────────────────────────────────────────────────────────
+const normAddr = (x: string) => x.trim().toLowerCase().replace(/\s+/g, '')
+
+export function useAddressResolver(): (text: string) => import('@/components/RecipientPicker').AddressLookup {
+  const normals = useStore((s) => s.normals)
+  const virtuals = useStore((s) => s.virtuals)
+  const entities = useStore((s) => s.entities)
+  const active = useStore((s) => s.active)
+  const canCommunicate = useStore((s) => s.canCommunicate)
+  const { isRtl } = useLang()
+
+  return useMemo(() => {
+    // Index every reachable address once.
+    const index = new Map<string, ActorRef>()
+    for (const n of normals) {
+      if (n.internalCode) index.set(normAddr(n.internalCode), { kind: 'normal', normalId: n.id })
+    }
+    for (const v of virtuals) {
+      if (v.status !== 'active') continue
+      const e = entities.find((x) => x.id === v.entityId)
+      if (!e) continue
+      const suffix = `${e.domain}.${e.orgType}.${e.legalEntityType}`
+      const ref: ActorRef = { kind: 'virtual', virtualId: v.id }
+      index.set(normAddr(`${v.positionName}.${suffix}`), ref)
+      const hosts = new Set([v.linkedNormalId, ...(v.links ?? []).filter((l) => l.status === 'active').map((l) => l.normalId)])
+      for (const h of hosts) {
+        const host = h ? normals.find((n) => n.id === h) : undefined
+        if (host) index.set(normAddr(`${host.firstName}.${host.surname},${v.positionName}@${suffix}`), ref)
+      }
+    }
+    return (text: string) => {
+      const ref = index.get(normAddr(text))
+      if (!ref) {
+        // Only report an error once the text looks like an address attempt.
+        return /[@.]/.test(text) ? { error: isRtl ? 'لا يوجد حساب بهذا العنوان.' : 'No account has this address.' } : null
+      }
+      if (active && actorKey(ref) === actorKey(active)) return { error: isRtl ? 'هذا عنوانك أنت.' : 'That is your own address.' }
+      if (active && !canCommunicate(active, ref)) {
+        return { error: isRtl ? 'هذا الحساب خارج منطقة التواصل الخاصة بك.' : 'This account is outside your communication area.' }
+      }
+      return { ref }
+    }
+  }, [normals, virtuals, entities, active, canCommunicate, isRtl])
 }

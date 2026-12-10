@@ -51,29 +51,54 @@ export function cityCode(city: string): string {
   return CITY_CODE[key] ?? (key ? key.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'XXX' : 'XXX')
 }
 
-/** Build a personal internal code: `<dial>-<city>-<12-digit sequence>` (e.g. 20-CAI-000000000123). */
-export function makeInternalCode(country: Country, city: string, seq: number): string {
-  return `${COUNTRY_DIAL[country] ?? '0'}-${cityCode(city)}-${String(seq).padStart(12, '0')}`
+/**
+ * Build a personal internal code (Concept Note 5/17):
+ *   `<First>.<Surname>@IDGate.<nationality dial code><12-digit sequence>`
+ *   e.g. Hossam.Fouad@IDGate.20000000000001
+ * The 12-digit sequence is counted per NATIONALITY (dial code) separately.
+ */
+export function makeInternalCode(country: Country, _city: string, seq: number, firstName = '', surname = ''): string {
+  const clean = (x: string) => x.trim().replace(/\s+/g, '')
+  const name = [clean(firstName), clean(surname)].filter(Boolean).join('.') || 'User'
+  return `${name}@IDGate.${COUNTRY_DIAL[country] ?? '0'}${String(seq).padStart(12, '0')}`
 }
 
 /**
- * Next per-COUNTRY internal-code sequence: max existing sequence among codes that
- * carry this country's dial prefix, plus one. Monotonic (never reuses a number)
- * even if a person later changes nationality — their frozen code still reserves
- * its sequence — so internal codes stay unique within a country.
+ * Parse `{dial, seq}` out of an internal code. Understands the current
+ * `…@IDGate.<dial><12 digits>` format and the legacy `<dial>-<CITY>-<12 digits>` one.
+ */
+export function parseInternalCode(code: string | undefined): { dial: string; seq: number } | null {
+  if (!code) return null
+  const m = code.match(/@IDGate\.(\d+)$/i)
+  if (m && m[1].length > 12) return { dial: m[1].slice(0, -12), seq: parseInt(m[1].slice(-12), 10) }
+  const parts = code.split('-')
+  if (parts.length === 3 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[2])) return { dial: parts[0], seq: parseInt(parts[2], 10) }
+  return null
+}
+
+/**
+ * Next per-NATIONALITY internal-code sequence: max existing sequence among codes
+ * that carry this nationality's dial prefix, plus one. Monotonic (never reuses a
+ * number) even if a person later changes nationality — their frozen code still
+ * reserves its sequence — so internal codes stay unique within a nationality.
  */
 export function nextInternalSeq(existing: { internalCode?: string }[], country: Country): number {
   const dial = COUNTRY_DIAL[country] ?? '0'
   let mx = 0
   for (const n of existing) {
-    const code = n.internalCode
-    if (!code) continue
-    const parts = code.split('-')
-    if (parts[0] !== dial) continue
-    const s = parseInt(parts[2] ?? '', 10)
-    if (Number.isFinite(s)) mx = Math.max(mx, s)
+    const p = parseInternalCode(n.internalCode)
+    if (p && p.dial === dial && Number.isFinite(p.seq)) mx = Math.max(mx, p.seq)
   }
   return mx + 1
+}
+
+/** Re-format a legacy `<dial>-<CITY>-<seq>` code into the current format (idempotent). */
+export function upgradeInternalCode(code: string | undefined, firstName: string, surname: string): string | undefined {
+  if (!code || /@IDGate\./i.test(code)) return code
+  const p = parseInternalCode(code)
+  if (!p) return code
+  const country = (Object.keys(COUNTRY_DIAL) as Country[]).find((c) => COUNTRY_DIAL[c] === p.dial) ?? 'Egypt'
+  return makeInternalCode(country, '', p.seq, firstName, surname)
 }
 
 export const ORG_TYPE_LABELS: Record<OrgType, BL> = {

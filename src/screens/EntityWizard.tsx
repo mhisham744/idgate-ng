@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
@@ -25,6 +25,7 @@ import {
   INDUSTRY_LABELS,
   STRUCTURE_LABELS,
   PROFILE_GRANTABLE,
+  parseInternalCode,
 } from '@/data/reference'
 import { STRUCTURE_ROOT_CODE } from '@/types'
 import type {
@@ -93,23 +94,44 @@ export function EntityWizard() {
   const entities = useStore((s) => s.entities)
   const normals = useStore((s) => s.normals)
 
-  const [step, setStep] = useState(1)
-  const [entityId, setEntityId] = useState<string | null>(null)
+  // Resume support: the draft id + current step live in the URL
+  // (?draft=<id>&step=<n>) so a reload — or "Continue setup" from
+  // Settings › Organizations — reopens the same draft instead of orphaning it.
+  const [params, setParams] = useSearchParams()
+  const resumeId = params.get('draft')
+  const resumeEnt = resumeId
+    ? entities.find((e) => e.id === resumeId && e.status === 'draft' && e.adminNormalId === normalId)
+    : undefined
+  const resumeStep = Math.min(TOTAL_STEPS, Math.max(1, Number(params.get('step')) || 1))
+
+  const [step, setStep] = useState(resumeEnt ? resumeStep : 1)
+  const [entityId, setEntityId] = useState<string | null>(resumeEnt?.id ?? null)
 
   // step 1 / 2 draft form
-  const [communicationCode] = useState(() => 'CA-' + Math.random().toString(36).slice(2, 8).toUpperCase())
-  const [entityCode] = useState(() => 'ENT-' + Math.random().toString(36).slice(2, 8).toUpperCase())
-  const [areaId, setAreaId] = useState('')
-  const [formalName, setFormalName] = useState('')
-  const [commercialName, setCommercialName] = useState('')
-  const [searchName, setSearchName] = useState('')
-  const [domain, setDomain] = useState('')
-  const [orgLevel, setOrgLevel] = useState<OrgLevel | ''>('')
-  const [orgType, setOrgType] = useState<OrgType | ''>('')
-  const [legalType, setLegalType] = useState<LegalEntityType | ''>('')
-  const [industry, setIndustry] = useState<Industry | ''>('')
-  const [country, setCountry] = useState<Country | ''>('')
+  const [communicationCode] = useState(() => resumeEnt?.communicationCode ?? 'CA-' + Math.random().toString(36).slice(2, 8).toUpperCase())
+  const [entityCode] = useState(() => resumeEnt?.entityCode ?? 'ENT-' + Math.random().toString(36).slice(2, 8).toUpperCase())
+  const [areaId, setAreaId] = useState(resumeEnt?.communicationAreaId ?? '')
+  const [formalName, setFormalName] = useState(resumeEnt?.formalName ?? '')
+  const [commercialName, setCommercialName] = useState(resumeEnt?.commercialName ?? '')
+  const [searchName, setSearchName] = useState(resumeEnt?.searchName ?? '')
+  const [domain, setDomain] = useState(resumeEnt?.domain ?? '')
+  const [orgLevel, setOrgLevel] = useState<OrgLevel | ''>(resumeEnt?.orgLevel ?? '')
+  const [orgType, setOrgType] = useState<OrgType | ''>(resumeEnt?.orgType ?? '')
+  const [legalType, setLegalType] = useState<LegalEntityType | ''>(resumeEnt?.legalEntityType ?? '')
+  const [industry, setIndustry] = useState<Industry | ''>(resumeEnt?.mainIndustry ?? '')
+  const [country, setCountry] = useState<Country | ''>(resumeEnt?.countryOfRegistration ?? '')
   const [adminNId, setAdminNId] = useState('')
+  // Administrator lookup fields live here (not in AdminStep) so Back/Next keeps them.
+  const [adminFullName, setAdminFullName] = useState('')
+  const [adminCode, setAdminCode] = useState('')
+  const [adminMobile, setAdminMobile] = useState('')
+
+  // Mirror the draft id + step into the URL (replace, so Back still leaves the wizard).
+  useEffect(() => {
+    if (!entityId) return
+    if (params.get('draft') === entityId && params.get('step') === String(step)) return
+    setParams({ draft: entityId, step: String(step) }, { replace: true })
+  }, [entityId, step, params, setParams])
 
   const ent = entityId ? entities.find((e) => e.id === entityId) : undefined
 
@@ -134,14 +156,11 @@ export function EntityWizard() {
     return communicationAreas.filter((a) => a.createdByNormalId === normalId || myAreaIds.has(a.id))
   }, [communicationAreas, entities, virtuals, normalId])
 
-  // ── entity registration (once) ──────────────────────────────────────────────
-  function ensureEntity(): string {
-    if (entityId) return entityId
+  // ── entity registration (once) + master-data sync on every later pass ────────
+  function masterData() {
     const cName = commercialName.trim() || L('New Organization', 'مؤسسة جديدة')
-    const id = registerEntity({
-      communicationCode,
+    return {
       communicationAreaId: areaId || undefined,
-      entityCode,
       formalName: formalName.trim() || cName,
       commercialName: cName,
       searchName: searchName.trim() || cName,
@@ -151,11 +170,23 @@ export function EntityWizard() {
       mainIndustry: (industry || 'Manufacturing') as Industry,
       countryOfRegistration: (country || 'Egypt') as Country,
       domain: domain.trim().slice(0, 20),
+      logoColor: colorFor(cName),
+    }
+  }
+  function ensureEntity(): string {
+    if (entityId) {
+      // Edits made after returning to step 1 must reach the saved draft.
+      updateEntity(entityId, masterData())
+      return entityId
+    }
+    const id = registerEntity({
+      ...masterData(),
+      communicationCode,
+      entityCode,
       status: 'draft',
       documents: {},
       adminNormalId: normalId ?? '',
       managingDirectorNormalId: normalId ?? undefined,
-      logoColor: colorFor(cName),
     })
     setEntityId(id)
     return id
@@ -297,7 +328,17 @@ export function EntityWizard() {
       )}
 
       {step === 7 && (
-        <AdminStep L={L} normals={normals} adminNId={adminNId} setAdminNId={setAdminNId} />
+        <AdminStep
+          L={L}
+          normals={normals}
+          setAdminNId={setAdminNId}
+          fullName={adminFullName}
+          setFullName={setAdminFullName}
+          internalCode={adminCode}
+          setInternalCode={setAdminCode}
+          mobile={adminMobile}
+          setMobile={setAdminMobile}
+        />
       )}
 
       {step === 8 && (
@@ -326,8 +367,9 @@ export function EntityWizard() {
             disabled={!entityId || !adminNId}
             onClick={() => {
               if (!entityId || !adminNId) return
-              // Auto-create the Administrator position + full-authority virtual, link the chosen person.
-              const posId = addPosition(entityId, 'Administrator')
+              // Auto-create the Administrator position (reusing one the creator already
+              // added in step 5) + a full-authority virtual, and link the chosen person.
+              const posId = myPositions.find((p) => p.name.trim().toLowerCase() === 'administrator')?.id ?? addPosition(entityId, 'Administrator')
               const permissions: Partial<Record<TransactionKey, PermissionSet>> = {}
               PROFILE_GRANTABLE.forEach((k) => (permissions[k] = { ...FULL }))
               const profId = addProfile({ entityId, name: L('Administrator', 'مدير'), permissions })
@@ -359,7 +401,9 @@ export function EntityWizard() {
               // Hand authority to the admin — the creator no longer administers it.
               updateEntity(entityId, { adminNormalId: adminNId, managingDirectorNormalId: adminNId })
               activateEntity(entityId)
-              navigate('/settings/entities')
+              // If I am the administrator, land on the org page (it offers the switch to
+              // the new Administrator account); otherwise control has moved to someone else.
+              navigate(adminNId === normalId ? `/settings/entity/${entityId}` : '/settings/entities', { replace: true })
             }}
           >
             <CheckCircle2 size={16} /> {t('activate')}
@@ -383,21 +427,38 @@ export function EntityWizard() {
 }
 
 // ── Step 1 ────────────────────────────────────────────────────────────────────
+/** Internal codes match exactly, or by nationality + sequence (accepts the legacy `20-CAI-…` format too). */
+function sameInternalCode(stored: string | undefined, typed: string): boolean {
+  const a = (stored ?? '').trim().toLowerCase().replace(/\s+/g, '')
+  const b = typed.trim().toLowerCase().replace(/\s+/g, '')
+  if (a && a === b) return true
+  const pa = parseInternalCode(stored)
+  const pb = parseInternalCode(typed.trim())
+  return !!pa && !!pb && pa.dial === pb.dial && pa.seq === pb.seq
+}
+
 // ── Administrator step ────────────────────────────────────────────────────────
 function AdminStep({
   L,
   normals,
-  adminNId,
   setAdminNId,
+  fullName,
+  setFullName,
+  internalCode,
+  setInternalCode,
+  mobile,
+  setMobile,
 }: {
   L: (en: string, ar: string) => string
   normals: import('@/types').NormalCharacter[]
-  adminNId: string
   setAdminNId: (id: string) => void
+  fullName: string
+  setFullName: (v: string) => void
+  internalCode: string
+  setInternalCode: (v: string) => void
+  mobile: string
+  setMobile: (v: string) => void
 }) {
-  const [fullName, setFullName] = useState('')
-  const [internalCode, setInternalCode] = useState('')
-  const [mobile, setMobile] = useState('')
 
   const norm = (s: string) => s.trim().toLowerCase()
   const digits = (s: string) => s.replace(/\D/g, '')
@@ -407,7 +468,7 @@ function AdminStep({
       ? normals.find(
           (n) =>
             norm(n.fullName) === norm(fullName) &&
-            norm(n.internalCode ?? '') === norm(internalCode) &&
+            sameInternalCode(n.internalCode, internalCode) &&
             digits(n.contacts?.mobile ?? '') === digits(mobile),
         )
       : undefined
@@ -495,11 +556,18 @@ function ProfilesStep({
   const [profEdit, setProfEdit] = useState<import('@/types').Profile | null>(null)
   if (!entityId) return <NeedDraft L={L} />
   return (
+    <>
     <Card className="p-4 space-y-3">
       <div className="flex items-center gap-2 text-slate-800">
         <Shield size={18} className="text-gate-600" />
         <h3 className="text-sm font-bold">{L('Authorization Profiles', 'بروفايلات الصلاحيات')}</h3>
       </div>
+      <p className="text-xs text-slate-500">
+        {L(
+          'Create the authorization profiles you will assign to virtual entities. Each enabled transaction is granted in full.',
+          'أنشئ بروفايلات الصلاحيات التي ستُسندها إلى الكيانات الافتراضية. كل معاملة مفعّلة تُمنح كاملة.',
+        )}
+      </p>
       <Button full variant="secondary" onClick={() => { setProfEdit(null); setProfOpen(true) }}>
         <Plus size={14} /> {L('New profile', 'بروفايل جديد')}
       </Button>
@@ -518,8 +586,13 @@ function ProfilesStep({
           ))}
         </div>
       )}
-      <ProfileEditor open={profOpen} onClose={() => setProfOpen(false)} entityId={entityId} profile={profEdit} />
+      {profiles.length === 0 && (
+        <p className="text-xs text-amber-600">{L('Add at least one profile — virtual entities need one.', 'أضف بروفايلًا واحدًا على الأقل — الكيانات الافتراضية تحتاجه.')}</p>
+      )}
     </Card>
+    {/* Rendered outside the Card: a dialog must never live inside a glass card. */}
+    <ProfileEditor open={profOpen} onClose={() => setProfOpen(false)} entityId={entityId} profile={profEdit} />
+    </>
   )
 }
 
@@ -628,10 +701,23 @@ function Step5({
         <h3 className="text-sm font-bold">{L('Positions', 'الوظائف')}</h3>
       </div>
       <div className="flex items-center gap-2">
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={L('e.g. CEO', 'مثال: مدير عام')} />
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing || !name.trim()) return
+            e.preventDefault()
+            if (positions.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())) return
+            addPosition(entityId, name.trim())
+            setName('')
+          }}
+          placeholder={L('e.g. CEO', 'مثال: مدير عام')}
+        />
         <Button
           size="sm"
           variant="secondary"
+          disabled={!name.trim() || positions.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())}
+          aria-label={L('Add position', 'إضافة وظيفة')}
           onClick={() => {
             if (!name.trim()) return
             addPosition(entityId, name.trim())
@@ -641,6 +727,9 @@ function Step5({
           <Plus size={14} />
         </Button>
       </div>
+      {!!name.trim() && positions.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase()) && (
+        <p className="text-xs text-amber-600">{L('This position already exists.', 'هذه الوظيفة موجودة بالفعل.')}</p>
+      )}
       {positions.length > 0 && (
         <div className="space-y-1.5">
           {positions.map((p) =>
@@ -689,6 +778,7 @@ function Step6({
   if (!entity) return <NeedDraft L={L} />
 
   return (
+    <>
     <Card className="p-4 space-y-3">
       <div className="flex items-center gap-2 text-slate-800">
         <Users size={18} className="text-gate-600" />
@@ -718,14 +808,15 @@ function Step6({
           ))}
         </div>
       )}
-
-      <Sheet open={!!editId} onClose={() => setEditId(null)} title={t('editVirtualEntity')}>
-        {editId && <VirtualEntityForm entityId={entity.id} virtualId={editId} onDone={() => setEditId(null)} />}
-      </Sheet>
-      <Sheet open={!!displayId} onClose={() => setDisplayId(null)} title={t('displayVirtualEntity')}>
-        {displayId && <VirtualEntityDetail virtualId={displayId} />}
-      </Sheet>
     </Card>
+
+    <Sheet open={!!editId} onClose={() => setEditId(null)} title={t('editVirtualEntity')}>
+      {editId && <VirtualEntityForm key={editId} entityId={entity.id} virtualId={editId} onDone={() => setEditId(null)} />}
+    </Sheet>
+    <Sheet open={!!displayId} onClose={() => setDisplayId(null)} title={t('displayVirtualEntity')}>
+      {displayId && <VirtualEntityDetail virtualId={displayId} />}
+    </Sheet>
+    </>
   )
 }
 
