@@ -47,6 +47,8 @@ interface Claim {
   firstName: string
   middleName: string
   surname: string
+  /** Search name (Concept Note 5/17). undefined = follows "First Surname" until edited. */
+  searchName?: string
   photo?: string
   gender: '' | 'Male' | 'Female'
   dateOfBirth: string
@@ -216,10 +218,12 @@ export function RegisterWizard({ onBack }: { onBack: () => void }) {
   const isMinor = age != null && age >= 0 && age <= 17
   const nidOk = nidRequired ? nidValid : !form.nationalId.trim() || nidValid
   const duplicate = useStore((s) => s.findDuplicateNormal)(form.mobile, form.nationalId, form.nationality || 'Egypt')
+  const effectiveSearchName = (form.searchName ?? `${form.firstName.trim()} ${form.surname.trim()}`).trim().replace(/\s+/g, ' ')
   const claimValid =
     form.firstName.trim() &&
     form.middleName.trim() &&
     form.surname.trim() &&
+    effectiveSearchName &&
     form.gender &&
     form.nationality &&
     form.residenceCountry &&
@@ -296,6 +300,7 @@ export function RegisterWizard({ onBack }: { onBack: () => void }) {
       firstName: form.firstName,
       middleName: form.middleName,
       surname: form.surname,
+      searchName: effectiveSearchName,
       photo: form.photo,
       gender: form.gender as 'Male' | 'Female',
       dateOfBirth: form.dateOfBirth || undefined,
@@ -471,6 +476,9 @@ export function RegisterWizard({ onBack }: { onBack: () => void }) {
             </Field>
             <Field label={t('surname')} required>
               <Input value={form.surname} onChange={(e) => set('surname', e.target.value)} />
+            </Field>
+            <Field label={t('searchName')} required hint={L('shown on your posts & in follow search', 'يظهر على منشوراتك وفي بحث المتابعة')}>
+              <Input value={form.searchName ?? `${form.firstName.trim()} ${form.surname.trim()}`.trim()} onChange={(e) => setForm((f) => ({ ...f, searchName: e.target.value }))} />
             </Field>
             <Field label={t('gender')} required>
               <Select value={form.gender} onChange={(e) => set('gender', e.target.value as Claim['gender'])}>

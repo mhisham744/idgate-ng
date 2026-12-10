@@ -167,3 +167,45 @@
 @media (prefers-reduced-motion: reduce) {
   .cw-identity, .cw-shortcut-grid > a, .cw-attention-grid > a, .cw-tool-feature, .cw-tool-item, .cw-service-card { transition: none; }
 }
+
+/* ── Concept Note 5/17 — Home title, follow search, post card additions ── */
+.cw-home-heading h1 { font-size: 29px; font-weight: 700; letter-spacing: -.055em; margin-top: 0; }
+.cw-home-sub { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 6px; }
+.cw-home-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cw-home-tools .cw-identity { max-width: none; }
+.cw-follow-search { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: rgb(var(--c-gate-700)); transition: background .15s, border-color .15s; }
+.cw-follow-search:hover { background: rgb(var(--c-gate-50)); border-color: rgb(var(--c-gate-200)); }
+.cw-follow-list { display: grid; gap: 6px; }
+.cw-follow-list > li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.cw-follow-list strong { color: var(--ink); font-size: 13px; font-weight: 650; }
+
+.cw-post-delete { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 8px; color: var(--muted); transition: background .15s, color .15s; }
+.cw-post-delete:hover { background: rgb(254 226 226 / .7); color: rgb(225 29 72); }
+.cw-embedded-post { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: rgb(var(--c-slate-50)); }
+.cw-comment { display: grid; gap: 8px; }
+.cw-comment-reply { margin-inline-start: 36px; }
+.cw-comment-bubble { padding: 8px 11px; border-radius: 10px; background: rgb(var(--c-slate-50)); }
+.cw-comment-author { color: var(--ink); font-size: 12px; font-weight: 650; overflow-wrap: anywhere; margin-bottom: 2px; }
+.cw-comment-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; padding-inline-start: 4px; color: var(--muted); font-size: 11px; }
+.cw-comment-reply-btn { font-weight: 650; color: rgb(var(--c-gate-700)); }
+.cw-comment-reply-btn:hover { text-decoration: underline; }
+.cw-reactions-compact { background: transparent; padding: 0; }
+.cw-reactions-compact > button { min-width: 28px; min-height: 26px; }
+.cw-replying { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; background: rgb(var(--c-gate-50)); color: rgb(var(--c-gate-800)); font-size: 11px; }
+.cw-replying > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw-replying > button { font-weight: 650; }
+.cw-forward-option { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: rgb(var(--c-gate-700)); text-align: start; transition: background .15s, border-color .15s; }
+.cw-forward-option:hover:not(:disabled) { background: rgb(var(--c-gate-50)); border-color: rgb(var(--c-gate-200)); }
+.cw-forward-option:disabled { opacity: .45; cursor: not-allowed; }
+.cw-forward-option strong { display: block; color: var(--ink); font-size: 14px; font-weight: 650; }
+.cw-forward-option small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.45; }
+@media (max-width: 800px) {
+  .cw-home-heading h1 { font-size: 26px; }
+  .cw-home-tools { width: 100%; }
+  .cw-home-tools .cw-identity { flex: 1; width: auto; }
+  .cw-post-actions .cw-action-label { font-size: 11px; }
+  .cw-comment-reply { margin-inline-start: 24px; }
+  .cw-comment-meta .cw-reactions-compact { display: inline-flex; width: auto; }
+  .cw-comment-meta .cw-reactions-compact button { min-height: 30px; }
+}
+[dir='rtl'] .cw-home-heading h1 { letter-spacing: 0; }

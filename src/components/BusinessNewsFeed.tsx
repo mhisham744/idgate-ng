@@ -128,7 +128,7 @@ export function BusinessNewsFeed() {
       </Sheet>
 
       {/* Feed preferences — opened from the gear, in place */}
-      <Sheet open={prefsOpen} onClose={() => setPrefsOpen(false)} title={t('businessNews')}>
+      <Sheet open={prefsOpen} onClose={() => setPrefsOpen(false)} title={t('bizNewsSource')}>
         <div className="space-y-5">
           <div className="space-y-2">
             <div className="text-sm font-semibold text-slate-700 text-start">{t('newsRelevance')}</div>
@@ -185,7 +185,7 @@ export function BusinessNewsFeed() {
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex min-w-0 items-center gap-2">
             <Newspaper className="h-4 w-4 shrink-0 text-gate-600" aria-hidden />
-            <span className="truncate text-sm font-bold text-slate-800">{t('businessNews')}</span>
+            <span className="truncate text-sm font-bold text-slate-800">{t('bizNewsSource')}</span>
             <Badge tone="gate">{t('newsServiceLabel')}</Badge>
           </div>
           {headerControls}
@@ -212,7 +212,7 @@ export function BusinessNewsFeed() {
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="truncate text-[15px] font-bold text-slate-800 text-glow">{t('businessNews')}</span>
+              <span className="truncate text-[15px] font-bold text-slate-800 text-glow">{t('bizNewsSource')}</span>
               <Badge tone="gate">{t('newsServiceLabel')}</Badge>
             </div>
             <div className="truncate text-[11px] font-medium text-slate-500">

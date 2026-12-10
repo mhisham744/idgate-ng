@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
-import { useLang, useI18n } from '@/i18n'
+import { useLang, useI18n, UI_LANGS } from '@/i18n'
+import type { UiLang } from '@/i18n'
 import { useTheme } from '@/theme'
 import './classic-workspace.css'
 import { ActorLine, useResolveActor } from '@/components/identity'
@@ -36,13 +37,17 @@ import {
   LogOut,
   Send,
   ScrollText,
+  Bookmark,
+  Rss,
 } from 'lucide-react'
 
 /** Settings menu — identity summary, navigation, language, danger zone, sign out. */
 export function Settings() {
   const nav = useNavigate()
   const { lang, isRtl, t } = useLang()
-  const setLang = useI18n((s) => s.setLang)
+  const ui = useI18n((s) => s.ui ?? s.lang)
+  const setUi = useI18n((s) => s.setUi)
+  const setFollowMe = useStore((s) => s.setFollowMe)
   const theme = useTheme((s) => s.theme)
   const toggleTheme = useTheme((s) => s.toggle)
 
@@ -209,6 +214,12 @@ export function Settings() {
           onClick={() => nav('/settings/tawkeel')}
         />
         <Row
+          leading={<Bookmark size={20} className="text-gate-600" />}
+          title={t('postStore')}
+          trailing={Chevron}
+          onClick={() => nav('/settings/post-store')}
+        />
+        <Row
           leading={<Info size={20} className="text-gate-600" />}
           title={t('aboutConcept')}
           trailing={Chevron}
@@ -217,133 +228,120 @@ export function Settings() {
       </Card>
 
       </section>
-      {/* Preferences: language + appearance */}
-      <section className="cw-settings-preferences">
-        <div className="cw-section-heading"><h2>{L('Preferences', 'التفضيلات')}</h2></div>
+      {/* Preferences — language, appearance, unified inbox, Follow Me (Concept Note 5/17) */}
+      <section className="cw-settings-preferences space-y-6">
+        <div>
+        <div className="cw-section-heading"><h2>{t('preferences')}</h2></div>
         <Card className="cw-preferences-card p-4 space-y-3">
-          <div className="cw-preference-row flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm text-slate-600">
+          <div className="cw-preference-row flex items-center justify-between gap-3">
+            <label htmlFor="pref-lang" className="flex items-center gap-2 text-sm text-slate-600">
               <Languages size={18} className="text-slate-400" />
               {t('language')}
-            </div>
-            <div className="flex gap-2">
-              <Chip active={lang === 'en'} onClick={() => setLang('en')}>
-                English
-              </Chip>
-              <Chip active={lang === 'ar'} onClick={() => setLang('ar')}>
-                العربية
-              </Chip>
-            </div>
+            </label>
+            <Select id="pref-lang" className="w-44" value={ui} onChange={(e) => setUi(e.target.value as UiLang)}>
+              {UI_LANGS.map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}
+            </Select>
           </div>
-          <div className="cw-preference-row flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-            <div className="flex items-center gap-2 text-sm text-slate-600">
+          <div className="cw-preference-row flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+            <label htmlFor="pref-theme" className="flex items-center gap-2 text-sm text-slate-600">
               {theme === 'dark' ? <Moon size={18} className="text-slate-400" /> : <Sun size={18} className="text-slate-400" />}
-              {L('Appearance', 'المظهر')}
-            </div>
-            <div className="flex gap-2">
-              <Chip active={theme === 'light'} onClick={() => { if (theme !== 'light') toggleTheme() }}>
-                {L('Light', 'فاتح')}
-              </Chip>
-              <Chip active={theme === 'dark'} onClick={() => { if (theme !== 'dark') toggleTheme() }}>
-                {L('Dark', 'داكن')}
-              </Chip>
-            </div>
+              {t('appearance')}
+            </label>
+            <Select id="pref-theme" className="w-44" value={theme} onChange={(e) => { if (e.target.value !== theme) toggleTheme() }}>
+              <option value="light">{t('themeLight')}</option>
+              <option value="dark">{t('themeDark')}</option>
+            </Select>
           </div>
           <div className="border-t border-slate-100 pt-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm text-slate-600">
                 <Inbox size={18} className="shrink-0 text-slate-400" />
-                {L('Unified inbox', 'صندوق موحّد')}
+                {t('unifiedInbox')}
               </div>
-              <Toggle
-                checked={inboxScope === 'unified'}
-                onChange={(v) => setInboxScope(v ? 'unified' : 'active')}
-                label={L('Unified inbox', 'صندوق موحّد')}
-              />
+              <Toggle checked={inboxScope === 'unified'} onChange={(v) => setInboxScope(v ? 'unified' : 'active')} label={t('unifiedInbox')} />
             </div>
             <p className="mt-1 text-[11px] leading-snug text-slate-400 text-start">
               {L(
-                'On: Messages, Notifications & posts are combined across all your accounts, and news shows as a scrollable box. Off: each account is separate and news rolls inline.',
-                'عند التفعيل: تُجمع الرسائل والإشعارات والمنشورات عبر جميع حساباتك، وتظهر الأخبار في صندوق قابل للتمرير. عند الإيقاف: كل حساب منفصل وتظهر الأخبار ضمن التدفق.',
+                'On: Home posts, Messages and Notifications are combined across your personal account and the virtual accounts you hold. Off: each account (personal or virtual) sees only its own.',
+                'عند التفعيل: تُجمع منشورات الرئيسية والرسائل والإشعارات عبر حسابك الشخصي والحسابات الافتراضية التي تشغلها. عند الإيقاف: يرى كل حساب (شخصي أو افتراضي) ما يخصه فقط.',
               )}
             </p>
           </div>
-          <div className="border-t border-slate-100 pt-3 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-              <Newspaper size={18} className="shrink-0 text-slate-400" />
-              {t('businessNews')}
-            </div>
-
-            {/* Information — market data sources (linked later; inactive placeholders). */}
-            <div className="space-y-1">
-              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                {L('Information', 'معلومات')}
+          <div className="border-t border-slate-100 pt-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm text-slate-600">
+                <Rss size={18} className="shrink-0 text-slate-400" />
+                {t('followMe')}
               </div>
+              <Toggle checked={!!me?.followMe} onChange={setFollowMe} label={t('followMe')} />
+            </div>
+            <p className="mt-1 text-[11px] leading-snug text-slate-400 text-start">
+              {L(
+                'On: other people can find you by your search name and follow your posts. Off: you are hidden from follow search (existing followers stay until removed in Directory › Followers).',
+                'عند التفعيل: يمكن للآخرين إيجادك باسم البحث ومتابعة منشوراتك. عند الإيقاف: تختفي من بحث المتابعة (يبقى المتابِعون الحاليون حتى تزيلهم من الدليل › المتابِعون).',
+              )}
+            </p>
+          </div>
+        </Card>
+        </div>
+
+        {/* Information, News & Reports */}
+        <div>
+        <div className="cw-section-heading"><h2>{t('businessNews')}</h2></div>
+        <Card className="cw-preferences-card p-4 space-y-4">
+          <div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <Newspaper size={18} className="shrink-0 text-slate-400" />
+                {t('bizNewsSource')}
+              </div>
+              <Toggle checked={newsFeed.enabled} onChange={setNewsFeedEnabled} label={t('bizNewsSource')} />
+            </div>
+            <p className="mt-1 text-[11px] leading-snug text-slate-400 text-start">{t('businessNewsDesc')}</p>
+            <div className="mt-2.5 flex flex-wrap gap-2" aria-disabled={!newsFeed.enabled}>
+              <Chip active={newsFeed.scope === 'auto'} onClick={() => setNewsFeedScope('auto')}>{t('newsScopeAuto')}</Chip>
+              <Chip active={newsFeed.scope === 'all'} onClick={() => setNewsFeedScope('all')}>{t('newsScopeAll')}</Chip>
+            </div>
+          </div>
+
+          {([
+            [L('Information', 'معلومات'), [
+              [L('Stock Market', 'البورصة'), TrendingUp, false],
+              [L('Interest Rate', 'سعر الفائدة'), Percent, false],
+              [L('Commodities', 'السلع'), Package, false],
+            ]],
+            [L('News', 'أخبار'), [
+              [t('bizNewsSource'), Newspaper, true],
+              [L('Sector news', 'أخبار القطاعات'), Newspaper, false],
+              [L('Government announcements', 'الإعلانات الحكومية'), Newspaper, false],
+            ]],
+            [L('Reports', 'تقارير'), [
+              [L('Market & sector reports', 'تقارير السوق والقطاعات'), FileText, false],
+              [L('Company filings', 'إفصاحات الشركات'), FileText, false],
+            ]],
+          ] as const).map(([group, items]) => (
+            <div key={group} className="space-y-1">
+              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">{group}</div>
               <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-100">
-                {([
-                  [L('Stock Market', 'البورصة'), TrendingUp],
-                  [L('Interest Rate', 'سعر الفائدة'), Percent],
-                  [L('Commodities', 'السلع'), Package],
-                ] as const).map(([label, Icon]) => (
-                  <div key={label} className="flex items-center justify-between gap-2 px-3 py-2 opacity-70">
+                {items.map(([label, Icon, live]) => (
+                  <div key={label} className={'flex items-center justify-between gap-2 px-3 py-2' + (live ? '' : ' opacity-70')}>
                     <span className="flex items-center gap-2 text-sm text-slate-600">
                       <Icon size={15} className="text-slate-400" /> {label}
                     </span>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
-                      {L('Soon', 'قريبًا')}
-                    </span>
+                    {live ? (
+                      <span className={'rounded-full px-2 py-0.5 text-[10px] font-semibold ' + (newsFeed.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500')}>
+                        {newsFeed.enabled ? L('On', 'مفعّل') : L('Off', 'متوقف')}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400">{L('Soon', 'قريبًا')}</span>
+                    )}
                   </div>
                 ))}
               </div>
             </div>
-
-            {/* News — the live Egypt business-news feed (the only wired source). */}
-            <div className="space-y-1">
-              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                {L('News', 'أخبار')}
-              </div>
-              <div className="rounded-2xl border border-slate-100 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-sm text-slate-600">
-                    <Newspaper size={16} className="shrink-0 text-slate-400" />
-                    {L('Egypt business news', 'أخبار أعمال مصر')}
-                  </div>
-                  <Toggle checked={newsFeed.enabled} onChange={setNewsFeedEnabled} label={t('businessNews')} />
-                </div>
-                <p className="mt-1 text-[11px] leading-snug text-slate-400 text-start">
-                  {t('businessNewsDesc')}
-                </p>
-                {newsFeed.enabled && (
-                  <div className="mt-2.5 flex gap-2">
-                    <Chip active={newsFeed.scope === 'auto'} onClick={() => setNewsFeedScope('auto')}>
-                      {t('newsScopeAuto')}
-                    </Chip>
-                    <Chip active={newsFeed.scope === 'all'} onClick={() => setNewsFeedScope('all')}>
-                      {t('newsScopeAll')}
-                    </Chip>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Reports — document feed (linked later; inactive placeholder). */}
-            <div className="space-y-1">
-              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                {L('Reports', 'تقارير')}
-              </div>
-              <div className="overflow-hidden rounded-2xl border border-slate-100">
-                <div className="flex items-center justify-between gap-2 px-3 py-2 opacity-70">
-                  <span className="flex items-center gap-2 text-sm text-slate-600">
-                    <FileText size={15} className="text-slate-400" /> {L('Market & sector reports', 'تقارير السوق والقطاعات')}
-                  </span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
-                    {L('Soon', 'قريبًا')}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
+          ))}
         </Card>
+        </div>
       </section>
       </div>
 

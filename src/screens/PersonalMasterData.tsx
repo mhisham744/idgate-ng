@@ -29,6 +29,7 @@ type Form = {
   firstName: string
   middleName: string
   surname: string
+  searchName: string
   photo?: string
   gender: '' | 'Male' | 'Female'
   dateOfBirth: string
@@ -76,6 +77,7 @@ function toForm(n: NormalCharacter): Form {
     firstName: n.firstName,
     middleName: n.middleName,
     surname: n.surname,
+    searchName: n.searchName ?? [n.firstName, n.surname].filter(Boolean).join(' '),
     photo: n.photo,
     gender: n.gender,
     dateOfBirth: n.dateOfBirth ? n.dateOfBirth.slice(0, 10) : '',
@@ -208,6 +210,7 @@ export function PersonalMasterData() {
     !!form.firstName.trim() &&
     !!form.middleName.trim() &&
     !!form.surname.trim() &&
+    !!form.searchName.trim() &&
     !!form.gender &&
     !!form.dateOfBirth &&
     !!form.nat1 &&
@@ -235,6 +238,7 @@ export function PersonalMasterData() {
       firstName: form.firstName.trim(),
       middleName: form.middleName.trim(),
       surname: form.surname.trim(),
+      searchName: form.searchName.trim().replace(/\s+/g, ' '),
       fullName: [form.firstName.trim(), form.middleName.trim(), form.surname.trim()].filter(Boolean).join(' '),
       photo: form.photo,
       gender: form.gender as 'Male' | 'Female',
@@ -389,6 +393,9 @@ export function PersonalMasterData() {
               <Field label={t('surname')} required>
                 <Input value={form.surname} onChange={(e) => set('surname', e.target.value)} />
               </Field>
+              <Field label={t('searchName')} required hint={L('shown on your posts & in follow search', 'يظهر على منشوراتك وفي بحث المتابعة')}>
+                <Input value={form.searchName} onChange={(e) => set('searchName', e.target.value)} placeholder={[form.firstName, form.surname].filter(Boolean).join(' ')} />
+              </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={L('Gender', 'النوع')} required>
                   <Select value={form.gender} onChange={(e) => set('gender', e.target.value as Form['gender'])}>
@@ -482,6 +489,7 @@ export function PersonalMasterData() {
           ) : (
             <>
               <RO label={L('Full name', 'الاسم الكامل')} value={[form.firstName, form.middleName, form.surname].filter(Boolean).join(' ')} />
+              <RO label={t('searchName')} value={me.searchName} />
               <RO label={L('Gender', 'النوع')} value={me.gender === 'Male' ? L('Male', 'ذكر') : L('Female', 'أنثى')} />
               <RO label={L('Date of birth', 'تاريخ الميلاد')} value={me.dateOfBirth} />
               <RO label={L('Nationalities', 'الجنسيات')} value={me.nationalities.join(', ')} />

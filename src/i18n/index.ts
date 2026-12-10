@@ -80,13 +80,24 @@ export const STRINGS: Dict = {
 
   // home — Egypt business-news service feed
   businessNews: { en: 'Information, News & Reports', ar: 'معلومات وأخبار وتقارير' },
+  bizNewsSource: { en: 'Business News', ar: 'أخبار الأعمال' },
+  preferences: { en: 'Preferences', ar: 'التفضيلات' },
+  appearance: { en: 'Appearance', ar: 'المظهر' },
+  themeLight: { en: 'Light', ar: 'فاتح' },
+  themeDark: { en: 'Dark', ar: 'داكن' },
+  unifiedInbox: { en: 'Unified inbox', ar: 'صندوق موحّد' },
+  followMe: { en: 'Follow Me', ar: 'تابعني' },
+  postStore: { en: 'Post Store', ar: 'مخزن المنشورات' },
+  followers: { en: 'Followers', ar: 'المتابِعون' },
+  followed: { en: 'Followed', ar: 'المتابَعون' },
+  searchName: { en: 'Search name', ar: 'اسم البحث' },
   businessNewsDesc: {
     en: 'Free headlines from across the web, tuned to the identity you are acting as.',
     ar: 'عناوين مجانية من مختلف المصادر، مخصّصة للصفة التي تعمل بها.',
   },
   newsServiceLabel: { en: 'Service feed', ar: 'تغذية خدمية' },
   newsScopeAuto: { en: 'For this identity', ar: 'حسب هذه الصفة' },
-  newsScopeAll: { en: 'All Egypt business', ar: 'كل أعمال مصر' },
+  newsScopeAll: { en: 'All business', ar: 'كل الأعمال' },
   newsUnavailable: {
     en: 'Live news needs the hosted build — not available here.',
     ar: 'تحتاج الأخبار المباشرة النسخة المستضافة — غير متاحة هنا.',

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Building2, Check, Layers, Users, UsersRound, X, Network, Search } from 'lucide-react'
+import { Building2, Check, Layers, Users, UsersRound, X, Network, Search, UserMinus, UserPlus, Rss } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { ORG_TYPE_LABELS, LEGAL_TYPE_LABELS, INDUSTRY_LABELS, STRUCTURE_LABELS } from '@/data/reference'
@@ -11,7 +11,7 @@ import type { ActorRef, Group, StructureKind } from '@/types'
 import { Avatar, Badge, Button, Card, Chip, EmptyState, Input } from '@/ui/primitives'
 import './classic-resources.css'
 
-type Seg = 'orgs' | 'people' | 'groups' | StructureKind
+type Seg = 'orgs' | 'people' | 'groups' | 'followers' | 'followed' | StructureKind
 const STRUCTURE_KINDS: StructureKind[] = ['corporate', 'relation', 'organization', 'geographical']
 
 /**
@@ -35,6 +35,11 @@ export function Directory() {
   const disconnectContact = useStore((s) => s.disconnectContact)
   const resolve = useResolveActor()
   const dir = useDirectory()
+  const normals = useStore((s) => s.normals)
+  const follows = useStore((s) => s.follows)
+  const follow = useStore((s) => s.follow)
+  const unfollow = useStore((s) => s.unfollow)
+  const removeFollower = useStore((s) => s.removeFollower)
 
   const isVirtual = active?.kind === 'virtual'
   const [seg, setSeg] = useState<Seg>('orgs')
@@ -51,11 +56,21 @@ export function Directory() {
   const orgs = dir.orgs.filter((e) => !query || e.commercialName.toLowerCase().includes(query) || e.formalName.toLowerCase().includes(query))
   const people = dir.people.filter((r) => !query || resolve(r).displayName.toLowerCase().includes(query))
   const groups = dir.groups.filter((g) => !query || g.name.toLowerCase().includes(query))
+  // Follow relations are personal (normal → normal) — shown on the personal account only.
+  const nameOf = (id: string) => { const n = normals.find((x) => x.id === id); return n ? n.searchName || n.fullName : id }
+  const followerIds = follows.filter((f) => f.followeeNormalId === normalId).map((f) => f.followerNormalId)
+  const followedIds = follows.filter((f) => f.followerNormalId === normalId).map((f) => f.followeeNormalId)
+  const followers = followerIds.filter((id) => !query || nameOf(id).toLowerCase().includes(query))
+  const followed = followedIds.filter((id) => !query || nameOf(id).toLowerCase().includes(query))
 
   const tabs: { key: Seg; label: string; count: number }[] = [
     { key: 'orgs', label: L('Organizations', 'المؤسسات'), count: dir.orgs.length },
     { key: 'people', label: L('People', 'الأشخاص'), count: dir.people.length },
     { key: 'groups', label: t('groups'), count: dir.groups.length },
+    ...(!isVirtual ? [
+      { key: 'followers' as Seg, label: t('followers'), count: followerIds.length },
+      { key: 'followed' as Seg, label: t('followed'), count: followedIds.length },
+    ] : []),
     ...(isVirtual ? STRUCTURE_KINDS.map((k) => ({ key: k as Seg, label: bl(STRUCTURE_LABELS[k], lang), count: dir.structureNodes[k].length })) : []),
   ]
   // Fall back to the first tab if the current segment isn't available (e.g. after
@@ -65,7 +80,7 @@ export function Directory() {
   const structureNodes = STRUCTURE_KINDS.includes(activeSeg as StructureKind)
     ? dir.structureNodes[activeSeg as StructureKind].filter((n) => !query || n.name.toLowerCase().includes(query))
     : []
-  const resultCount = activeSeg === 'orgs' ? orgs.length : activeSeg === 'people' ? people.length : activeSeg === 'groups' ? groups.length : structureNodes.length
+  const resultCount = activeSeg === 'orgs' ? orgs.length : activeSeg === 'people' ? people.length : activeSeg === 'groups' ? groups.length : activeSeg === 'followers' ? followers.length : activeSeg === 'followed' ? followed.length : structureNodes.length
   const requestCount = incomingContacts.length + incomingLinks.length
 
   return (
@@ -139,6 +154,15 @@ export function Directory() {
             </Chip>
           ))}
         </div>
+        {!isVirtual && (
+          <div className="resource-tabs resource-tabs-two" role="group" aria-label={L('Follow', 'المتابعة')}>
+            {tabs.slice(3).map((tb) => (
+              <Chip key={tb.key} active={activeSeg === tb.key} onClick={() => setSeg(tb.key)}>
+                <span>{tb.label}</span><span className="resource-tab-count">{tb.count}</span>
+              </Chip>
+            ))}
+          </div>
+        )}
         {isVirtual && (
           <div className="resource-tabs resource-tabs-structures" role="group" aria-label={L('Communication structures', 'هياكل الاتصال')}>
             {tabs.slice(3).map((tb) => (
@@ -277,6 +301,44 @@ export function Directory() {
             </div>
           )
         })()}
+
+      {(activeSeg === 'followers' || activeSeg === 'followed') && (() => {
+        const list = activeSeg === 'followers' ? followers : followed
+        return (
+          <div className="resource-grid">
+            {list.length === 0 ? (
+              <div className="resource-empty">
+                <EmptyState
+                  icon={<Rss size={36} />}
+                  title={activeSeg === 'followers' ? L('No followers yet', 'لا يوجد متابِعون بعد') : L('You are not following anyone', 'لا تتابع أحدًا')}
+                  subtitle={activeSeg === 'followers' ? L('Turn on “Follow Me” in Settings › Preferences so people can find you.', 'فعّل «تابعني» من الإعدادات › التفضيلات ليتمكن الآخرون من إيجادك.') : L('Use the follow search on Home to find people.', 'استخدم بحث المتابعة في الرئيسية لإيجاد الأشخاص.')}
+                />
+              </div>
+            ) : (
+              list.map((id) => {
+                const ref: ActorRef = { kind: 'normal', normalId: id }
+                const iFollow = followedIds.includes(id)
+                const target = normals.find((n) => n.id === id)
+                return (
+                  <Card key={id} className="resource-card resource-person">
+                    <ActorLine actor={ref} size={42} />
+                    <div className="resource-card-bottom resource-card-bottom-end gap-2">
+                      {activeSeg === 'followers' && !iFollow && target?.followMe && (
+                        <Button size="sm" variant="secondary" onClick={() => follow(id)}><UserPlus size={13} /> {L('Follow back', 'تابعه أيضًا')}</Button>
+                      )}
+                      {activeSeg === 'followers' ? (
+                        <Button size="sm" variant="subtle" onClick={() => removeFollower(id)}><X size={13} /> {L('Remove follower', 'إزالة المتابِع')}</Button>
+                      ) : (
+                        <Button size="sm" variant="subtle" onClick={() => unfollow(id)}><UserMinus size={13} /> {L('Unfollow', 'إلغاء المتابعة')}</Button>
+                      )}
+                    </div>
+                  </Card>
+                )
+              })
+            )}
+          </div>
+        )
+      })()}
 
       <GroupMembersSheet group={membersOf} onClose={() => setMembersOf(null)} />
     </div>

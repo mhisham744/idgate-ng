@@ -28,6 +28,7 @@ import { Directory } from '@/screens/Directory'
 import { Wallet } from '@/screens/Wallet'
 import { VerifyCredential } from '@/screens/VerifyCredential'
 import { Tawkeel } from '@/screens/Tawkeel'
+import { PostStore } from '@/screens/PostStore'
 import { WhatsAppTest } from '@/screens/WhatsAppTest'
 import { useSeedHashBackfill } from '@/lib/backfill'
 
@@ -54,6 +55,7 @@ function Shell() {
         <Route path="/settings/link-position" element={<LinkPosition />} />
         <Route path="/settings/delegation-show" element={<DelegationShow />} />
         <Route path="/settings/tawkeel" element={<Tawkeel />} />
+        <Route path="/settings/post-store" element={<PostStore />} />
         <Route path="/settings/entities" element={<MyEntities />} />
         <Route path="/settings/entities/new" element={<EntityWizard />} />
         <Route path="/settings/entity/:id" element={<EntityManage />} />
