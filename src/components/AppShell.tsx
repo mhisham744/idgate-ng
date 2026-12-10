@@ -9,7 +9,7 @@ import { useResolveActor } from '@/components/identity'
 import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
 import { StatusBar } from '@/components/StatusBar'
 import { actorKey } from '@/lib/identity'
-import { useInboxScopeKeys, isUnreadFor } from '@/lib/userScope'
+import { useInboxScopeKeys, isUnreadFor, useMyInbox } from '@/lib/userScope'
 import { VerificationBadge } from '@/components/VerificationBadge'
 import { Brand } from '@/components/Brand'
 
@@ -116,7 +116,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const withinPath = (path: string) => location.pathname === path || location.pathname.startsWith(path + '/')
   const selectedPath = wide ? '/settings/entities' : MORE.find(item => withinPath(item.to))?.to ?? TABS.find(item => withinPath(item.to))?.to
   const activePath = (path: string) => path === selectedPath
-  const count = (path: string) => path === '/messages' ? unreadMsgs : path === '/notifications' ? pendingNotes : 0
+  // Connection requests (incoming contact + role-link requests) live on Directory, where they are accepted.
+  const myInbox = useMyInbox()
+  const requests = myInbox.incomingContacts.length + myInbox.incomingLinks.length
+  const count = (path: string) => path === '/messages' ? unreadMsgs : path === '/notifications' ? pendingNotes : path === '/directory' ? requests : 0
   useEffect(() => { main.current?.scrollTo({ top: 0 }); setMenuOpen(false) }, [location.pathname])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -161,7 +164,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="classic-body">
         <header className="classic-topbar">
           <div className="classic-breadcrumb">
-            <button type="button" className="classic-icon-button classic-mobile-menu" aria-label={L('Open navigation', 'فتح التنقل')} onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
+            <button type="button" className="classic-icon-button classic-mobile-menu" aria-label={L('Open navigation', 'فتح التنقل') + (requests ? L(` (${requests} connection requests)`, ` (${requests} طلبات تواصل)`) : '')} onClick={() => setMenuOpen(true)}><Menu size={20} />{requests > 0 && <span className="classic-menu-dot" aria-hidden />}</button>
             <span className="classic-breadcrumb-parent">IDGate<span>/</span></span><strong>{pageName}</strong>
           </div>
           <div className="classic-topbar-actions">

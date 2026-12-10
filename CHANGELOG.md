@@ -33,6 +33,7 @@ Bug fixes + Concept Note 5/17 (Home) + Concept Note 6/17 (Messages).
   - **Save** stores the post in the new **Settings › Post Store**.
   - **Forward** offers **Share now** (re-post with an optional comment) or **Message** (send it through Messages).
   - **Reply** works at comment level.
+- **Home layout:** desktop drops the Quick access and Needs-your-attention blocks, which duplicated the sidebar. The page goes straight to the feed. When the sidebar is hidden (tablet and phone), a compact 4-shortcut strip appears instead. **Connection requests** moved to a badge on **Directory**, where they are accepted. It shows in the sidebar, the mobile drawer and the mobile Directory shortcut, plus a dot on the mobile menu button.
 - **Home title** matches the other page titles. A new **Follow** search at the top right finds personal accounts with Follow Me on, by search name.
 - **Settings › Preferences:**
   - Language drop list: العربية / English / Français / Deutsch.

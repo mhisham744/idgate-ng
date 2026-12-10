@@ -213,7 +213,7 @@ export function BusinessNewsFeed() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="truncate text-[15px] font-bold text-slate-800 text-glow">{t('bizNewsSource')}</span>
-              <Badge tone="gate">{t('newsServiceLabel')}</Badge>
+              <span className="hidden sm:inline-flex"><Badge tone="gate">{t('newsServiceLabel')}</Badge></span>
             </div>
             <div className="truncate text-[11px] font-medium text-slate-500">
               {contextLabel}

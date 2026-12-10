@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { MessageCircle, Send, ImagePlus, X, ArrowUpRight, ChevronDown, WalletCards, Building2, Users, Briefcase, Bell, Mail, CheckCircle2, UserSearch, UserPlus, UserCheck, Search } from 'lucide-react'
+import { MessageCircle, Send, ImagePlus, X, ChevronDown, WalletCards, Building2, Users, Briefcase, UserSearch, UserPlus, UserCheck, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
@@ -56,7 +56,6 @@ export function Home() {
   }
 
   const approvalCount = inbox.incomingContacts.length + inbox.incomingLinks.length
-  const attentionCount = inbox.unreadMessages + inbox.nonReactedNotes.length + approvalCount
   const dateLabel = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date())
 
   return (
@@ -78,26 +77,20 @@ export function Home() {
         </div>
       </header>
 
-      <section className="cw-shortcuts" aria-label={L('Quick access', 'وصول سريع')}>
-        <div className="cw-section-heading"><h2>{L('Quick access', 'وصول سريع')}</h2><Link to="/tools">{L('All tools', 'كل الأدوات')}<ArrowUpRight size={15} /></Link></div>
-        <div className="cw-shortcut-grid">
-          {[
-            { to: '/tools/wallet', icon: WalletCards, label: L('Identity wallet', 'محفظة الهوية') },
-            { to: '/settings/entities', icon: Building2, label: L('Organizations', 'المؤسسات') },
-            { to: '/directory', icon: Users, label: L('Your directory', 'دليلك') },
-            { to: '/tools/vacancies', icon: Briefcase, label: L('Opportunities', 'الفرص') },
-          ].map(({ to, icon: Icon, label }) => <Link key={to} to={to}><span><Icon size={21} /></span><strong>{label}</strong><ArrowUpRight size={15} /></Link>)}
-        </div>
-      </section>
-
-      <section className="cw-attention" aria-label={L('Needs your attention', 'يحتاج انتباهك')}>
-        <div className="cw-section-heading"><h2>{L('Needs your attention', 'يحتاج انتباهك')}</h2>{attentionCount === 0 && <span className="cw-caught-up"><CheckCircle2 size={15} />{L('All caught up', 'كل شيء مُنجز')}</span>}</div>
-        <div className="cw-attention-grid">
-          <Link to="/messages"><Mail size={20} /><span><strong>{t('messages')}</strong><small>{L('Unread messages', 'رسائل غير مقروءة')}</small></span><b data-active={inbox.unreadMessages > 0}>{inbox.unreadMessages}</b></Link>
-          <Link to="/notifications"><Bell size={20} /><span><strong>{t('notification')}</strong><small>{L('Awaiting your response', 'بانتظار ردك')}</small></span><b data-active={inbox.nonReactedNotes.length > 0}>{inbox.nonReactedNotes.length}</b></Link>
-          <Link to="/directory"><Users size={20} /><span><strong>{L('Connection requests', 'طلبات التواصل')}</strong><small>{L('Contacts & role links', 'جهات الاتصال وروابط الأدوار')}</small></span><b data-active={approvalCount > 0}>{approvalCount}</b></Link>
-        </div>
-      </section>
+      {/* Shortcuts — only when the sidebar is hidden (tablet / phone); desktop uses the sidebar. */}
+      <nav className="cw-shortcuts" aria-label={L('Quick access', 'وصول سريع')}>
+        {[
+          { to: '/tools/wallet', icon: WalletCards, label: L('Wallet', 'المحفظة'), badge: 0 },
+          { to: '/settings/entities', icon: Building2, label: L('Organizations', 'المؤسسات'), badge: 0 },
+          { to: '/directory', icon: Users, label: L('Directory', 'الدليل'), badge: approvalCount },
+          { to: '/tools/vacancies', icon: Briefcase, label: L('Jobs', 'الفرص'), name: L('Opportunities', 'الفرص'), badge: 0 },
+        ].map(({ to, icon: Icon, label, name, badge }: { to: string; icon: typeof Users; label: string; name?: string; badge: number }) => (
+          <Link key={to} to={to} title={name ?? label} aria-label={badge ? `${name ?? label}, ${badge} ${L('connection requests', 'طلبات تواصل')}` : name ?? label}>
+            <span className="cw-shortcut-icon"><Icon size={20} />{badge > 0 && <b>{badge > 99 ? '99+' : badge}</b>}</span>
+            <strong>{label}</strong>
+          </Link>
+        ))}
+      </nav>
 
       <section className="cw-home-feed">
       <div className="cw-section-heading"><h2>{L('Your network', 'شبكتك')}</h2><span className="cw-section-caption">{L('Updates from the people you work with', 'تحديثات من الأشخاص الذين تتعامل معهم')}</span></div>
