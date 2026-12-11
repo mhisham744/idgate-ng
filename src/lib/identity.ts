@@ -132,7 +132,9 @@ export function relativeTime(iso: string, lang: 'en' | 'ar'): string {
 
 /** Absolute date, e.g. "8 Sep 2026" (EN) / "٨ سبتمبر ٢٠٢٦" (AR). */
 export function formatDate(iso: string, lang: 'en' | 'ar'): string {
-  const d = new Date(iso)
+  // A date-only field is a calendar day, not a UTC instant. Preserve that day
+  // for users west of UTC while keeping real timestamps in their local time.
+  const d = new Date(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(iso) ? iso + 'T00:00:00' : iso)
   if (Number.isNaN(d.getTime())) return iso
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', {
     day: 'numeric',

@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
 import { useResolveActor } from '@/components/identity'
-import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
+import { PresenceAvatar } from '@/components/AccountSwitcher'
 import './classic-workspace.css'
 import { useMyInbox, useFeed } from '@/lib/userScope'
 import { PostCard } from '@/components/PostCard'
@@ -28,7 +28,6 @@ export function Home() {
   const canSend = can('post.send')
   const me = active ? resolve(active) : null
 
-  const [switcherOpen, setSwitcherOpen] = useState(false)
   const [followOpen, setFollowOpen] = useState(false)
   const [body, setBody] = useState('')
   const [image, setImage] = useState<string | null>(null)
@@ -69,11 +68,6 @@ export function Home() {
         <button type="button" className="cw-follow-search" onClick={() => setFollowOpen(true)} aria-label={L('Find people to follow', 'ابحث عن أشخاص لمتابعتهم')} title={L('Find people to follow', 'ابحث عن أشخاص لمتابعتهم')}>
           <UserSearch size={19} />
         </button>
-        {me && <button type="button" className="cw-identity" onClick={() => setSwitcherOpen(true)} aria-label={L('Switch identity', 'تبديل الهوية')}>
-          <PresenceAvatar name={me.displayName} color={me.color} size={34} square={me.isVirtual} presence={active ? presenceOf(active) : 'active'} photo={me.photo} />
-          <span><strong>{me.displayName}</strong><small>{me.isVirtual ? L('Organization workspace', 'مساحة عمل الجهة') : L('Personal workspace', 'مساحة العمل الشخصية')}</small></span>
-          <ChevronDown size={16} />
-        </button>}
         </div>
       </header>
 
@@ -178,7 +172,6 @@ export function Home() {
         </div>
       )}
       </section>
-      <AccountSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
       <FollowSearchSheet open={followOpen} onClose={() => setFollowOpen(false)} />
     </div>
   )

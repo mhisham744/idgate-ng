@@ -2,7 +2,9 @@
 
 > A mobile-first identity & official-communication hub for Egypt — an interactive, end-to-end **demo** built as a single-page React app.
 
-**Live demo:** https://mhisham744.github.io/idgate-ng/
+**Full classic app (desktop and mobile):** https://idgate-ng.vercel.app/
+
+**Static demo:** https://mhisham744.github.io/idgate-ng/
 
 IDGate imagines a single national gateway where a citizen manages one verified identity, spins up
 **virtual identities** for the organizations and roles they represent, and handles official

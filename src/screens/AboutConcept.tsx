@@ -168,8 +168,8 @@ export function AboutConcept() {
           </Bullet>
           <Bullet>
             {L(
-              'Personal accounts can receive notification and tool artefacts, but generally cannot create them.',
-              'يمكن للحسابات الشخصية استقبال التنبيهات وعناصر الأدوات، لكنها غالبًا لا تستطيع إنشاءها.',
+              'Personal accounts can create and receive notifications. Other tools follow the permissions shown in the transaction catalog.',
+              'يمكن للحسابات الشخصية إنشاء التنبيهات واستقبالها. وتتبع الأدوات الأخرى الصلاحيات الموضحة في دليل المعاملات.',
             )}
           </Bullet>
         </ul>

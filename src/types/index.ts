@@ -632,6 +632,8 @@ export interface NoteThreadEntry {
   attachments?: AttachmentMeta[]
   /** actorKeys who have seen this entry (drives the unread dot). */
   readBy?: string[]
+  /** System notices are informational and cannot themselves be replied to. */
+  noReply?: boolean
 }
 
 /** One recipient of a note — their own reaction status and a private thread with the sender. */
@@ -639,6 +641,8 @@ export interface NoteRecipient {
   ref: ActorRef
   status: NoteStatus
   thread: NoteThreadEntry[]
+  /** Closed automatically at an assessment deadline without a submitted result. */
+  notResponded?: boolean
   /** Valuation result — the rating this recipient chose before closing. */
   rating?: RatingKey
   /** Voting/Election ballot: one 'agree'/'disagree' (or null = undecided) per note.ballot item. */

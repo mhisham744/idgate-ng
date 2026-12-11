@@ -40,6 +40,7 @@ import type { AppData } from '@/data/seed'
 import { actorKey, colorFor, mergedPermission, uid } from '@/lib/identity'
 import { TRANSACTIONS, makeInternalCode, nextInternalSeq, upgradeInternalCode } from '@/data/reference'
 import { useI18n } from '@/i18n'
+import { hasCompleteAssessment, isAssessmentNote, isAssessmentPastDeadline, isNoteClosed, isNotResponded, notificationDeadline, notificationPermission } from '@/lib/notifications'
 
 // Bilingual string for store-originated no-reply system messages.
 const L2 = (en: string, ar: string) => (useI18n.getState().lang === 'ar' ? ar : en)
@@ -342,6 +343,10 @@ interface State extends AppData {
 
   // ── vacancies ───────────────────────────────────────────────────────────────
   postVacancy: (v: Omit<Vacancy, 'id' | 'createdAt' | 'applicants' | 'postedByVirtualId'>) => string
+  /** Edit an unpublished vacancy belonging to the acting organization. */
+  updateVacancy: (id: string, patch: Partial<Omit<Vacancy, 'id' | 'createdAt' | 'applicants' | 'postedByVirtualId' | 'entityId' | 'status' | 'shortlisted' | 'hires'>>) => boolean
+  /** Publish a saved vacancy once, including its opt-in candidate alerts. */
+  publishVacancy: (id: string) => boolean
   /** Normal accounts matching a vacancy's preferred criteria AND opted into vacancy alerts. */
   matchVacancyCandidates: (v: Vacancy) => string[]
   applyVacancy: (vacancyId: string) => void
@@ -459,6 +464,12 @@ function dedupeRefs(refs: ActorRef[]): ActorRef[] {
   return out
 }
 
+/** New events retain the account identity but must capture today's acting host,
+ *  rather than carrying forward the historical author's host stamp. */
+function withoutHostStamp(ref: ActorRef): ActorRef {
+  return ref.kind === 'virtual' ? { kind: 'virtual', virtualId: ref.virtualId } : { kind: 'normal', normalId: ref.normalId }
+}
+
 /**
  * Recompute the legacy single-host mirror (`linkedNormalId`/`status`/`connectedAt`)
  * from the per-person `links[]`, so existing consumers keep working. Entity-level
@@ -529,6 +540,13 @@ export function normalizeData<T extends Record<string, any>>(data: T): T {
     })
   }
   if (!Array.isArray(data.follows)) (data as any).follows = []
+  if (Array.isArray(data.notifications)) {
+    ;(data as any).notifications = data.notifications.map((note: Notification) => ({
+      ...note,
+      needsResponse: note.kind === 'other' ? true : note.needsResponse,
+      recipients: note.recipients?.map((recipient) => isNotResponded(recipient) ? { ...recipient, notResponded: true } : recipient),
+    }))
+  }
   return data
 }
 
@@ -1228,13 +1246,13 @@ export const useStore = create<State>()(
       // ── notifications ──────────────────────────────────────────────────────────
       createNotification: ({ kind, to, subject, body, targetDate, targetTime, targetVenue, evalType, ballot, sections, attachments, requiresSignature, payment }) => {
         const { active } = get()
-        if (!active) return
-        const RESPONSE = ['task', 'calendar', 'offer', 'voting', 'event', 'training', 'tender', 'meeting', 'conference', 'valuation', 'election']
+        if (!active || !get().can(notificationPermission(kind))) return
+        const RESPONSE = ['task', 'calendar', 'offer', 'voting', 'event', 'training', 'tender', 'meeting', 'conference', 'valuation', 'election', 'other']
         const cleanBallot = ballot?.map((b) => b.trim()).filter(Boolean)
         const cleanSections = sections
           ?.map((s) => ({ name: s.name?.trim() || undefined, max: Math.max(1, s.max || 1), options: [...new Set(s.options.map((o) => o.trim()).filter(Boolean))] }))
           .filter((s) => s.options.length > 0)
-        const recipients = dedupeRefs(to).map((ref) => ({
+        const recipients = dedupeRefs(to).filter((ref) => actorKey(ref) !== actorKey(active) && get().canCommunicate(active, ref)).map((ref) => ({
           ref,
           status: 'pending' as NoteStatus,
           thread: [],
@@ -1242,6 +1260,7 @@ export const useStore = create<State>()(
           ...(cleanSections && cleanSections.length ? { sectionChoices: cleanSections.map(() => [] as string[]) } : {}),
           ...(payment && payment.amountEGP > 0 ? { payment: { status: 'unpaid' as const } } : {}),
         }))
+        if (!recipients.length) return
         const note: Notification = {
           id: uid('nt'),
           kind,
@@ -1271,13 +1290,14 @@ export const useStore = create<State>()(
       },
       respondNotification: (id, recipientKey, status, text) => {
         const { active } = get()
-        if (!active) return
+        if (!active || !get().myActorKeys().includes(recipientKey)) return
         const at = new Date().toISOString()
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen) return n
+            if (n.id !== id || n.frozen || n.cancelled || isAssessmentPastDeadline(n)) return n
             const recipients = (n.recipients ?? []).map((rc) => {
               if (actorKey(rc.ref) !== recipientKey || rc.status === 'closed') return rc
+              if (isAssessmentNote(n) && (status !== 'closed' || !hasCompleteAssessment(n, rc))) return rc
               // Authored AS the recipient — correct even when acted from a user-level list.
               const entries = [
                 ...rc.thread,
@@ -1310,10 +1330,11 @@ export const useStore = create<State>()(
       },
       rateNotification: (id, recipientKey, rating) => {
         const { active } = get()
-        if (!active) return
+        if (!active || !get().myActorKeys().includes(recipientKey)) return
+        if (!['nill', 'low', 'belowAverage', 'average', 'aboveAverage', 'good', 'veryGood', 'perfect', 'excellent', 'outstanding'].includes(rating)) return
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen) return n
+            if (n.id !== id || n.kind !== 'valuation' || n.frozen || n.cancelled || isAssessmentPastDeadline(n)) return n
             const recipients = (n.recipients ?? []).map((rc) =>
               actorKey(rc.ref) !== recipientKey || rc.status === 'closed' ? rc : { ...rc, rating },
             )
@@ -1323,13 +1344,14 @@ export const useStore = create<State>()(
       },
       setBallotChoice: (id, recipientKey, index, choice) => {
         const { active } = get()
-        if (!active) return
+        if (!active || !get().myActorKeys().includes(recipientKey)) return
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen) return n
+            if (n.id !== id || n.frozen || n.cancelled || isAssessmentPastDeadline(n)) return n
             const recipients = (n.recipients ?? []).map((rc) => {
               if (actorKey(rc.ref) !== recipientKey || rc.status === 'closed') return rc
               const len = n.ballot?.length ?? 0
+              if (!Number.isInteger(index) || index < 0 || index >= len || !['agree', 'disagree'].includes(choice)) return rc
               const base = rc.ballotChoices ?? Array.from({ length: len }, () => null)
               const next = base.slice()
               next[index] = choice
@@ -1341,12 +1363,12 @@ export const useStore = create<State>()(
       },
       toggleSectionChoice: (id, recipientKey, sectionIndex, option) => {
         const { active } = get()
-        if (!active) return
+        if (!active || !get().myActorKeys().includes(recipientKey)) return
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen || n.cancelled) return n
+            if (n.id !== id || n.frozen || n.cancelled || isAssessmentPastDeadline(n)) return n
             const section = n.sections?.[sectionIndex]
-            if (!section) return n
+            if (!section || !section.options.includes(option)) return n
             const recipients = (n.recipients ?? []).map((rc) => {
               if (actorKey(rc.ref) !== recipientKey || rc.status === 'closed') return rc
               const base = rc.sectionChoices ?? (n.sections ?? []).map(() => [] as string[])
@@ -1368,11 +1390,12 @@ export const useStore = create<State>()(
       postNoteMessage: (id, recipientKey, text, attachments, as) => {
         const { active } = get()
         const who = as ?? active
-        if (!who || !text.trim()) return
+        if (!who || !text.trim() || !get().myActorKeys().includes(actorKey(who))) return
         const at = new Date().toISOString()
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen) return n
+            if (n.id !== id || n.frozen || n.cancelled || isAssessmentPastDeadline(n)) return n
+            if (actorKey(who) !== actorKey(n.from) && actorKey(who) !== recipientKey) return n
             const recipients = (n.recipients ?? []).map((rc) => {
               if (actorKey(rc.ref) !== recipientKey || rc.status === 'closed') return rc
               return {
@@ -1382,7 +1405,7 @@ export const useStore = create<State>()(
                   {
                     id: uid('nte'),
                     at,
-                    by: get().stamp(who as ActorRef),
+                    by: get().stamp(withoutHostStamp(who)),
                     type: 'message' as const,
                     text: text.trim(),
                     attachments: attachments && attachments.length ? attachments : undefined,
@@ -1398,19 +1421,20 @@ export const useStore = create<State>()(
       messageAllRecipients: (id, text) => {
         const { active } = get()
         if (!active || !text.trim()) return
+        const owned = new Set(get().myActorKeys())
         const at = new Date().toISOString()
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen || n.cancelled) return n
+            if (n.id !== id || n.frozen || n.cancelled || isNoteClosed(n) || isAssessmentPastDeadline(n)) return n
             // Only the sender may broadcast.
-            if (actorKey(n.from) !== actorKey(active)) return n
+            if (!owned.has(actorKey(n.from))) return n
             const entry = {
               id: uid('nte'),
               at,
-              by: get().stamp(active as ActorRef),
+              by: get().stamp(withoutHostStamp(n.from)),
               type: 'message' as const,
               text: text.trim(),
-              readBy: [actorKey(active)],
+              readBy: [actorKey(n.from)],
             }
             const recipients = (n.recipients ?? []).map((rc) => ({
               ...rc,
@@ -1423,48 +1447,61 @@ export const useStore = create<State>()(
       editNotification: (id, patch) => {
         const { active } = get()
         if (!active) return
+        const owned = new Set(get().myActorKeys())
         const at = new Date().toISOString()
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen) return n
+            if (n.id !== id || n.frozen || n.cancelled || isNoteClosed(n) || isAssessmentPastDeadline(n) || !owned.has(actorKey(n.from))) return n
+            // Published assessments retain their content and choices. Only their date can change.
+            const allowed: typeof patch = isAssessmentNote(n) ? { targetDate: patch.targetDate } : patch
+            const next = {
+              ...n,
+              subject: allowed.subject ?? n.subject,
+              body: allowed.body ?? n.body,
+              targetDate: allowed.targetDate !== undefined ? allowed.targetDate || undefined : n.targetDate,
+              targetTime: allowed.targetTime !== undefined ? allowed.targetTime || undefined : n.targetTime,
+              targetVenue: allowed.targetVenue !== undefined ? allowed.targetVenue || undefined : n.targetVenue,
+            }
+            if (next.subject === n.subject && next.body === n.body && next.targetDate === n.targetDate && next.targetTime === n.targetTime && next.targetVenue === n.targetVenue) return n
+            const deadlineChanged = next.targetDate !== n.targetDate || next.targetTime !== n.targetTime
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: get().stamp(active as ActorRef),
+              by: get().stamp(withoutHostStamp(n.from)),
               type: 'system' as const,
               text: 'edited',
-              readBy: [actorKey(active)],
+              noReply: true,
+              readBy: [actorKey(n.from)],
             }
             const recipients = (n.recipients ?? []).map((rc) => ({
               ...rc,
               thread: [...rc.thread, sysEntry],
             }))
             return {
-              ...n,
-              subject: patch.subject ?? n.subject,
-              body: patch.body ?? n.body,
-              targetDate: patch.targetDate !== undefined ? patch.targetDate || undefined : n.targetDate,
-              targetTime: patch.targetTime !== undefined ? patch.targetTime || undefined : n.targetTime,
-              targetVenue: patch.targetVenue !== undefined ? patch.targetVenue || undefined : n.targetVenue,
+              ...next,
+              deadlineNotified: deadlineChanged ? false : n.deadlineNotified,
               recipients,
             }
           }),
         }))
+        get().sweepDeadlines()
       },
       freezeNotification: (id) => {
         const { active } = get()
         if (!active) return
+        const owned = new Set(get().myActorKeys())
         const at = new Date().toISOString()
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.frozen) return n
+            if (n.id !== id || n.frozen || n.cancelled || isNoteClosed(n) || isAssessmentPastDeadline(n) || !owned.has(actorKey(n.from))) return n
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: get().stamp(active as ActorRef),
+              by: get().stamp(withoutHostStamp(n.from)),
               type: 'system' as const,
               text: 'frozen',
-              readBy: [actorKey(active)],
+              noReply: true,
+              readBy: [actorKey(n.from)],
             }
             const recipients = (n.recipients ?? []).map((rc) => ({
               ...rc,
@@ -1477,19 +1514,21 @@ export const useStore = create<State>()(
       unfreezeNotification: (id) => {
         const { active } = get()
         if (!active) return
+        const owned = new Set(get().myActorKeys())
         const at = new Date().toISOString()
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || !n.frozen) return n
+            if (n.id !== id || !n.frozen || n.cancelled || isNoteClosed(n) || isAssessmentPastDeadline(n)) return n
             // Only the sender may unfreeze.
-            if (actorKey(n.from) !== actorKey(active)) return n
+            if (!owned.has(actorKey(n.from))) return n
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: get().stamp(active as ActorRef),
+              by: get().stamp(withoutHostStamp(n.from)),
               type: 'system' as const,
               text: 'unfrozen',
-              readBy: [actorKey(active)],
+              noReply: true,
+              readBy: [actorKey(n.from)],
             }
             const recipients = (n.recipients ?? []).map((rc) => ({
               ...rc,
@@ -1502,19 +1541,21 @@ export const useStore = create<State>()(
       cancelNotification: (id) => {
         const { active } = get()
         if (!active) return
+        const owned = new Set(get().myActorKeys())
         const at = new Date().toISOString()
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (n.id !== id || n.cancelled) return n
+            if (n.id !== id || n.cancelled || isNoteClosed(n) || isAssessmentPastDeadline(n)) return n
             // Only the sender may cancel.
-            if (actorKey(n.from) !== actorKey(active)) return n
+            if (!owned.has(actorKey(n.from))) return n
             const sysEntry = {
               id: uid('nte'),
               at,
-              by: get().stamp(active as ActorRef),
+              by: get().stamp(withoutHostStamp(n.from)),
               type: 'system' as const,
               text: 'cancelled',
-              readBy: [actorKey(active)],
+              noReply: true,
+              readBy: [actorKey(n.from)],
             }
             const recipients = (n.recipients ?? []).map((rc) => ({
               ...rc,
@@ -1529,12 +1570,11 @@ export const useStore = create<State>()(
         set((s) => {
           let changed = false
           const notifications = s.notifications.map((n) => {
-            if (n.deadlineNotified || n.cancelled || !n.targetDate) return n
-            // Deadline = targetDate at targetTime (end-of-day if no time given).
-            const deadline = new Date(`${n.targetDate.slice(0, 10)}T${n.targetTime || '23:59'}:00`).getTime()
-            if (Number.isNaN(deadline) || now <= deadline) return n
+            if (n.deadlineNotified || n.cancelled || isNoteClosed(n)) return n
+            const deadline = notificationDeadline(n)
+            if (deadline === undefined || now <= deadline) return n
             changed = true
-            const isEval = n.kind === 'valuation' || n.kind === 'voting' || n.kind === 'election'
+            const isEval = isAssessmentNote(n)
             const at = new Date(now).toISOString()
             const recipients = (n.recipients ?? []).map((rc) => {
               if (rc.status === 'closed') return rc
@@ -1544,14 +1584,16 @@ export const useStore = create<State>()(
                 by: n.from,
                 type: 'system' as const,
                 text: isEval ? 'deadline-closed' : 'deadline-open',
+                status: isEval ? 'closed' as const : undefined,
+                noReply: true,
                 readBy: [actorKey(n.from)],
               }
               // Assessment notes auto-close (hold updates); response notes stay open (just alerted).
-              return { ...rc, status: isEval ? ('closed' as const) : rc.status, thread: [...rc.thread, sysEntry] }
+              return { ...rc, status: isEval ? ('closed' as const) : rc.status, notResponded: isEval ? true : rc.notResponded, thread: [...rc.thread, sysEntry] }
             })
             return { ...n, deadlineNotified: true, recipients }
           })
-          return changed ? { notifications } : {}
+          return changed ? { notifications } : s
         })
       },
       voteNotification: (id, choice) => {
@@ -1575,11 +1617,11 @@ export const useStore = create<State>()(
       markNotificationRead: (id, as) => {
         const { active } = get()
         const who = as ?? active
-        if (!who) return
+        if (!who || !get().myActorKeys().includes(actorKey(who))) return
         const k = actorKey(who)
         set((s) => ({
           notifications: s.notifications.map((n) =>
-            n.id === id && !(n.readBy ?? []).includes(k)
+            n.id === id && (actorKey(n.from) === k || (n.recipients ?? []).some((rc) => actorKey(rc.ref) === k)) && !(n.readBy ?? []).includes(k)
               ? { ...n, readBy: [...(n.readBy ?? []), k] }
               : n,
           ),
@@ -1588,13 +1630,16 @@ export const useStore = create<State>()(
       markNoteThreadRead: (id, recipientKey, as) => {
         const { active } = get()
         const who = as ?? active
-        if (!who) return
+        if (!who || !get().myActorKeys().includes(actorKey(who))) return
         const k = actorKey(who)
-        set((s) => ({
-          notifications: s.notifications.map((n) => {
-            if (n.id !== id) return n
+        set((s) => {
+          let changed = false
+          const notifications = s.notifications.map((n) => {
+            if (n.id !== id || (k !== actorKey(n.from) && k !== recipientKey)) return n
+            if (!(n.recipients ?? []).some((rc) => actorKey(rc.ref) === recipientKey)) return n
             const recipients = (n.recipients ?? []).map((rc) => {
-              if (actorKey(rc.ref) !== recipientKey) return rc
+              if (actorKey(rc.ref) !== recipientKey || !rc.thread.some((entry) => !(entry.readBy ?? []).includes(k))) return rc
+              changed = true
               return {
                 ...rc,
                 thread: rc.thread.map((e) =>
@@ -1602,15 +1647,19 @@ export const useStore = create<State>()(
                 ),
               }
             })
-            return { ...n, recipients }
-          }),
-        }))
+            if (!(n.readBy ?? []).includes(k)) changed = true
+            return { ...n, recipients, readBy: (n.readBy ?? []).includes(k) ? n.readBy : [...(n.readBy ?? []), k] }
+          })
+          return changed ? { notifications } : s
+        })
       },
 
       // ── vacancies ──────────────────────────────────────────────────────────────
       postVacancy: (v) => {
         const { active } = get()
-        if (!active || active.kind !== 'virtual') return ''
+        if (!active || active.kind !== 'virtual' || !get().can('tool.createVacancy')) return ''
+        const creator = get().virtual(active.virtualId)
+        if (!creator || creator.entityId !== v.entityId) return ''
         const id = uid('vac')
         const vac: Vacancy = {
           ...v,
@@ -1618,12 +1667,44 @@ export const useStore = create<State>()(
           postedByVirtualId: active.virtualId,
           createdAt: new Date().toISOString(),
           applicants: [],
-          status: v.status ?? 'open',
+          status: 'draft',
           shortlisted: [],
           hires: [],
         }
         set((s) => ({ vacancies: [vac, ...s.vacancies] }))
+        if (v.status !== 'draft') get().publishVacancy(id)
         return id
+      },
+      updateVacancy: (id, patch) => {
+        const { active } = get()
+        if (!active || active.kind !== 'virtual' || !get().can('tool.createVacancy')) return false
+        const current = get().vacancies.find((v) => v.id === id)
+        const acting = get().virtual(active.virtualId)
+        if (!current || current.status !== 'draft' || current.entityId !== acting?.entityId) return false
+        // Lifecycle, ownership and applicant fields are never editable through a draft form.
+        const { id: _id, createdAt: _created, applicants: _applicants, postedByVirtualId: _author, entityId: _entity, status: _status, shortlisted: _shortlisted, hires: _hires, ...fields } = patch as Partial<Vacancy>
+        set((s) => ({ vacancies: s.vacancies.map((v) => v.id === id ? { ...v, ...fields } : v) }))
+        return true
+      },
+      publishVacancy: (id) => {
+        const { active } = get()
+        if (!active || active.kind !== 'virtual' || !get().can('tool.createVacancy')) return false
+        const current = get().vacancies.find((v) => v.id === id)
+        const acting = get().virtual(active.virtualId)
+        if (!current || current.status !== 'draft' || current.entityId !== acting?.entityId) return false
+        if (!current.title.trim() || !current.description.trim() || !current.country?.trim() || !current.city?.trim() || !current.workingHours || !current.workingLocation || !current.validUntil) return false
+        // Commit the transition before sending alerts so a second click cannot duplicate them.
+        const published: Vacancy = { ...current, status: 'open' }
+        set((s) => ({ vacancies: s.vacancies.map((v) => v.id === id ? published : v) }))
+        if (published.notificationAlert) {
+          const body = `${published.title} — ${[published.city, published.country].filter(Boolean).join(', ')}\n\n${published.description}`
+          get().matchVacancyCandidates(published).forEach((normalId) => get().sendMessage({
+            to: [{ kind: 'normal', normalId }],
+            subject: `Vacancy — ${published.title}`,
+            body,
+          }))
+        }
+        return true
       },
       matchVacancyCandidates: (v) => {
         const { normals } = get()
@@ -2201,7 +2282,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'idgate.app',
-      version: 10,
+      version: 11,
       // v2: notifications gained per-recipient status + private threads.
       // v3: added communicationAreas; groups gained positionNames[] (from single positionName).
       // v4: structure node codes are strings (hierarchical); coerce any legacy numeric codes.
@@ -2276,6 +2357,8 @@ export const useStore = create<State>()(
         }
         // v10 (Concept Note 5/17): search names, new internal-code format, follows.
         if (persisted && from < 10) normalizeData(persisted)
+        // v11: Other Note is actionable; historical assessment deadline closures are Not Respond.
+        if (persisted && from < 11) normalizeData(persisted)
         return persisted
       },
       // Persist everything; strip attachment preview blobs (dataUrl) before writing so

@@ -12,6 +12,7 @@ import { actorKey } from '@/lib/identity'
 import { useInboxScopeKeys, isUnreadFor, useMyInbox } from '@/lib/userScope'
 import { VerificationBadge } from '@/components/VerificationBadge'
 import { Brand } from '@/components/Brand'
+import { noteNeedsAttention } from '@/lib/notifications'
 
 const TABS = [
   { to: '/home', en: 'Overview', ar: 'نظرة عامة', icon: Home, key: 'home' },
@@ -29,6 +30,7 @@ const MORE = [
 ] as const
 const DESTINATIONS = [...TABS, ...MORE]
 const DETAIL_PAGES = [
+  { to: '/settings/wallet', en: 'Identity wallet', ar: 'محفظة الهوية' },
   { to: '/tools/idgate', en: 'IDGate Code', ar: 'رمز IDGate' },
   { to: '/tools/verify', en: 'Verify credential', ar: 'التحقق من البطاقة' },
   { to: '/tools/whatsapp', en: 'WhatsApp', ar: 'واتساب' },
@@ -100,13 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const keys = useInboxScopeKeys()
   const nowMs = Date.now()
   const unreadMsgs = messages.filter((m) => isUnreadFor(m, keys, nowMs)).length
-  const pendingNotes = notifications.filter(
-    (n) =>
-      !n.cancelled &&
-      n.needsResponse &&
-      !n.frozen &&
-      (n.recipients ?? []).some((rc) => keys.has(actorKey(rc.ref)) && rc.status === 'pending'),
-  ).length
+  const pendingNotes = notifications.filter((n) => noteNeedsAttention(n, keys)).length
 
   const r = resolve(active)
 
@@ -114,12 +110,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const page = [...DESTINATIONS, ...DETAIL_PAGES].find(item => item.to === location.pathname)
   const pageName = page ? L(page.en, page.ar) : wide ? L('Manage organization', 'إدارة الجهة') : L('Workspace', 'مساحة العمل')
   const withinPath = (path: string) => location.pathname === path || location.pathname.startsWith(path + '/')
-  const selectedPath = wide ? '/settings/entities' : MORE.find(item => withinPath(item.to))?.to ?? TABS.find(item => withinPath(item.to))?.to
+  const selectedPath = location.pathname === '/directory' ? '/settings' : TABS.find(item => withinPath(item.to))?.to
   const activePath = (path: string) => path === selectedPath
   // Connection requests (incoming contact + role-link requests) live on Directory, where they are accepted.
   const myInbox = useMyInbox()
   const requests = myInbox.incomingContacts.length + myInbox.incomingLinks.length
-  const count = (path: string) => path === '/messages' ? unreadMsgs : path === '/notifications' ? pendingNotes : path === '/directory' ? requests : 0
+  const count = (path: string) => path === '/messages' ? unreadMsgs : path === '/notifications' ? pendingNotes : path === '/directory' || path === '/settings' ? requests : 0
   useEffect(() => { main.current?.scrollTo({ top: 0 }); setMenuOpen(false) }, [location.pathname])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -150,14 +146,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="classic-sidebar">
         <div className="idgate-sidebar-brand"><Brand className="idgate-brand--sidebar" /><div className="idgate-sidebar-descriptor">{L('IDENTITY, CONNECTED.', 'هويتك. متصلة.')}</div></div>
         <div className="classic-sidebar-scroll thin-scroll">
+          <div className="classic-account-top">{account}</div>
           <p className="classic-nav-caption">{L('Workspace', 'مساحة العمل')}</p>
           <nav aria-label={L('Main navigation', 'التنقل الرئيسي')}>{TABS.slice(0, 4).map(navLink)}</nav>
-          <p className="classic-nav-caption">{L('Identity & organization', 'الهوية والجهات')}</p>
-          <nav aria-label={L('Your resources', 'مواردك')}>{MORE.map(navLink)}</nav>
         </div>
         <div className="classic-sidebar-bottom">
           {navLink(TABS[4])}
-          {account}
           <div className="classic-sidebar-footer"><span>{L('Demo workspace', 'مساحة عمل تجريبية')}</span><ThemeToggle /><LangToggle /></div>
         </div>
       </aside>
@@ -170,7 +164,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="classic-topbar-actions">
             <button type="button" className="classic-search-button" aria-label={L('Search workspace', 'بحث في مساحة العمل')} onClick={() => { setQuery(''); setSearchOpen(true) }}><Search size={17} /><span>{L('Find a page', 'ابحث عن صفحة')}</span><kbd>⌘ K</kbd></button>
             <button type="button" className="classic-icon-button" aria-label={L('Open statements', 'فتح الإفادات')} onClick={() => navigate('/notifications')}><Bell size={19} />{pendingNotes > 0 && <span className="classic-unread-badge">{pendingNotes > 99 ? '99+' : pendingNotes}</span>}</button>
-            <button type="button" className="classic-topbar-avatar" aria-label={L('Switch identity', 'تبديل الهوية')} onClick={() => setSwitcherOpen(true)}><PresenceAvatar name={r.displayName} color={r.color} size={30} square={r.isVirtual} presence={presence} /></button>
           </div>
         </header>
         <div className="classic-activity"><StatusBar /></div>
@@ -186,8 +179,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title={L('Your workspace', 'مساحة عملك')} className="classic-drawer">
         <Brand className="idgate-brand--sidebar" />
-        <nav className="classic-drawer-links">{DESTINATIONS.map(navLink)}</nav>
         {account}
+        <nav className="classic-drawer-links">{TABS.map(navLink)}</nav>
         <div className="classic-drawer-controls"><ThemeToggle /><LangToggle /></div>
       </Sheet>
       <Sheet open={searchOpen} onClose={() => setSearchOpen(false)} title={L('Find a page', 'ابحث عن صفحة')}>

@@ -163,9 +163,9 @@ export const NOTE_KIND_LABELS: Record<NoteKind, BL> = {
   calendar: { en: 'Calendar Note', ar: 'موعد' },
   offer: { en: 'Offer Note', ar: 'عرض' },
   voting: { en: 'Voting', ar: 'تصويت' },
-  event: { en: 'Event', ar: 'حدث' },
-  training: { en: 'Training / Course', ar: 'تدريب' },
-  tender: { en: 'Tender / Purchase order', ar: 'مناقصة / أمر شراء' },
+  event: { en: 'Event Note', ar: 'إفادة حدث' },
+  training: { en: 'Training / Course Note', ar: 'إفادة تدريب / دورة' },
+  tender: { en: 'Tender / Purchase Note', ar: 'إفادة مناقصة / شراء' },
   complaint: { en: 'Complaint Note', ar: 'شكوى' },
   idgate: { en: 'IDGate Note', ar: 'ملاحظة' },
   meeting: { en: 'Meeting Request', ar: 'طلب اجتماع' },
@@ -272,6 +272,21 @@ export const EVAL_TYPE_LABELS: Record<EvalType, BL> = {
   other: { en: 'Other', ar: 'أخرى' },
 }
 
+/** Valuation names are contextual; voting's “Others” keeps its own meaning. */
+export const VALUATION_TYPE_LABELS: Partial<Record<EvalType, BL>> = {
+  subject: { en: 'Subject Valuation', ar: 'تقييم موضوع' },
+  event: { en: 'Event Valuation', ar: 'تقييم حدث' },
+  project: { en: 'Project Valuation', ar: 'تقييم مشروع' },
+  decision: { en: 'Decision Valuation', ar: 'تقييم قرار' },
+  performance: { en: 'Performance Valuation', ar: 'تقييم أداء' },
+  improvement: { en: 'Improvement Valuation', ar: 'تقييم تحسين' },
+  others: { en: 'Other Valuation', ar: 'تقييم آخر' },
+}
+
+export function assessmentTypeLabel(kind: NoteKind, type: EvalType): BL {
+  return (kind === 'valuation' ? VALUATION_TYPE_LABELS[type] : undefined) ?? EVAL_TYPE_LABELS[type]
+}
+
 /** Assessment tools (valuation/voting/election) and the Type options each offers. */
 export const ASSESSMENT_TYPE_OPTIONS: Partial<Record<TransactionKey, EvalType[]>> = {
   'tool.valuation': ['subject', 'event', 'project', 'decision', 'performance', 'improvement', 'others'],
@@ -302,6 +317,7 @@ export const RESPONSE_NOTE_KINDS: NoteKind[] = [
   'conference',
   'valuation',
   'election',
+  'other',
 ]
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -332,15 +348,15 @@ export const TRANSACTIONS: TxDef[] = [
   { key: 'msg.forward', area: 'messages', label: { en: 'Forward', ar: 'إعادة توجيه' }, personalCanCreate: true },
   { key: 'msg.delete', area: 'messages', label: { en: 'Delete', ar: 'حذف' }, personalCanCreate: false },
   { key: 'msg.save', area: 'messages', label: { en: 'Save', ar: 'حفظ' }, personalCanCreate: true },
-  // Notification tools — personal can RECEIVE only, not create
-  { key: 'note.task', area: 'notification', label: NOTE_KIND_LABELS.task, personalCanCreate: false, note: { en: 'To-Do list / duties. Awaits accept/reject/clarify/complete/close.', ar: 'قائمة مهام. تحتاج قبول/رفض/توضيح/إنهاء/إغلاق.' } },
-  { key: 'note.calendar', area: 'notification', label: NOTE_KIND_LABELS.calendar, personalCanCreate: false, note: { en: 'Appointment booking (e.g. a doctor scheduling patients).', ar: 'حجز موعد.' } },
-  { key: 'note.offer', area: 'notification', label: NOTE_KIND_LABELS.offer, personalCanCreate: false },
+  // Notification tools — personal accounts may create as well as receive.
+  { key: 'note.task', area: 'notification', label: NOTE_KIND_LABELS.task, personalCanCreate: true, note: { en: 'To-Do list / duties. Awaits accept/reject/clarify/complete/close.', ar: 'قائمة مهام. تحتاج قبول/رفض/توضيح/إنهاء/إغلاق.' } },
+  { key: 'note.calendar', area: 'notification', label: NOTE_KIND_LABELS.calendar, personalCanCreate: true, note: { en: 'Appointment booking (e.g. a doctor scheduling patients).', ar: 'حجز موعد.' } },
+  { key: 'note.offer', area: 'notification', label: NOTE_KIND_LABELS.offer, personalCanCreate: true },
   { key: 'note.voting', area: 'notification', label: NOTE_KIND_LABELS.voting, personalCanCreate: false, note: { en: 'General assembly / board resolution voting.', ar: 'تصويت جمعية عمومية / مجلس إدارة.' } },
-  { key: 'note.event', area: 'notification', label: NOTE_KIND_LABELS.event, personalCanCreate: false },
-  { key: 'note.training', area: 'notification', label: NOTE_KIND_LABELS.training, personalCanCreate: false },
-  { key: 'note.tender', area: 'notification', label: NOTE_KIND_LABELS.tender, personalCanCreate: false },
-  { key: 'note.other', area: 'notification', label: NOTE_KIND_LABELS.other, personalCanCreate: false },
+  { key: 'note.event', area: 'notification', label: NOTE_KIND_LABELS.event, personalCanCreate: true },
+  { key: 'note.training', area: 'notification', label: NOTE_KIND_LABELS.training, personalCanCreate: true },
+  { key: 'note.tender', area: 'notification', label: NOTE_KIND_LABELS.tender, personalCanCreate: true },
+  { key: 'note.other', area: 'notification', label: NOTE_KIND_LABELS.other, personalCanCreate: true },
   // Tools — IDGate Code is now the embedded box at the top of the Tools page (not a list row).
   // Contact Request / Delegation Display / Link Request moved to Settings.
   // Interactive assessment tools:

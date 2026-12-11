@@ -16,15 +16,19 @@ import {
   PenLine,
   Wallet,
   BadgeCheck,
+  Download,
 } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { actorKey, formatDate, relativeTime, uid } from '@/lib/identity'
 import { ActorLine, useResolveActor } from '@/components/identity'
 import { ReceiptCard } from '@/components/ReceiptCard'
-import { NOTE_KIND_LABELS, RATING_LABELS, RATING_ORDER, EVAL_TYPE_LABELS, PAY_METHOD_LABELS, PAY_NOW_ENABLED } from '@/data/reference'
+import { NOTE_KIND_LABELS, RATING_LABELS, RATING_ORDER, EVAL_TYPE_LABELS, ASSESSMENT_TYPE_OPTIONS, assessmentTypeLabel, PAY_METHOD_LABELS, PAY_NOW_ENABLED } from '@/data/reference'
 import type { EvalType } from '@/data/reference'
-import { useInboxScopeKeys, myRecipientOf } from '@/lib/userScope'
+import { useInboxScopeKeys } from '@/lib/userScope'
+import { hasCompleteAssessment, isAssessmentPastDeadline, isNoteClosed, isNotResponded, noteNeedsAttention, notificationHasUnseen } from '@/lib/notifications'
+import { assessmentSummary, downloadNoteWorkbook, recipientStatusLabel } from '@/lib/noteExport'
+import { VacancyLog } from '@/screens/Vacancies'
 import { GENESIS_HASH, credentialPayload, hashObject, makeSerial, receiptPayload, simulatedSignature } from '@/lib/crypto'
 import {
   Button,
@@ -39,7 +43,6 @@ import {
 } from '@/ui/primitives'
 import type {
   ActorRef,
-  ActiveAccount,
   AttachmentMeta,
   NoteKind,
   NoteRecipient,
@@ -55,10 +58,6 @@ const L = (isRtl: boolean, en: string, ar: string) => (isRtl ? ar : en)
 const ASSESSMENT_KINDS: NoteKind[] = ['valuation', 'voting', 'election']
 const isAssessment = (k: NoteKind) => ASSESSMENT_KINDS.includes(k)
 const isBallotKind = (k: NoteKind) => k === 'voting' || k === 'election'
-
-function activeRef(a: ActiveAccount): ActorRef {
-  return a
-}
 
 function humanSize(n: number): string {
   if (n < 1024) return `${n} B`
@@ -94,13 +93,8 @@ function lastActivity(n: Notification): string {
   return t
 }
 
-/** Any thread entry authored by someone outside my scope that I haven't read yet. */
-function hasUnseen(threads: NoteThreadEntry[], keys: Set<string>): boolean {
-  return threads.some((e) => !keys.has(actorKey(e.by)) && !(e.readBy ?? []).some((k) => keys.has(k)))
-}
-
 // ── Classification folders (left rail) ──────────────────────────────────────────
-type Folder = 'inbox' | 'sent' | 'received' | 'pending' | 'accepted' | 'rejected' | 'closed' | 'freeze'
+type Folder = 'inbox' | 'sent' | 'received' | 'pending' | 'accepted' | 'rejected' | 'closed' | 'freeze' | 'vacancies'
 const FOLDERS: { key: Folder; labelKey: string }[] = [
   { key: 'inbox', labelKey: 'inbox' },
   { key: 'sent', labelKey: 'sent' },
@@ -110,6 +104,7 @@ const FOLDERS: { key: Folder; labelKey: string }[] = [
   { key: 'rejected', labelKey: 'rejected' },
   { key: 'closed', labelKey: 'closed' },
   { key: 'freeze', labelKey: 'freeze' },
+  { key: 'vacancies', labelKey: 'vacancyLog' },
 ]
 const STATUS_FOLDERS: Record<string, NoteStatus> = {
   pending: 'pending',
@@ -174,30 +169,33 @@ export function Notifications() {
     [notifications, keys],
   )
 
-  // Notes needing a response that are still pending for me (Inbox counter badge).
+  // An open response or an unread update needs attention, including terminal notes.
   const inboxPending = useMemo(
     () =>
       mine.filter((n) => {
-        const rc = myRecipientOf(n, keys)
-        return !!rc && n.needsResponse && rc.status === 'pending' && !n.frozen && !n.cancelled
+        const recipientKeys = new Set((n.recipients ?? []).filter(recipient => keys.has(actorKey(recipient.ref))).map(recipient => actorKey(recipient.ref)))
+        return recipientKeys.size > 0 && noteNeedsAttention(n, recipientKeys)
       }).length,
     [mine, keys],
   )
+  const sentUnread = useMemo(() => mine.filter(note => keys.has(actorKey(note.from)) && notificationHasUnseen(note, new Set([actorKey(note.from)]))).length, [mine, keys])
 
   const matchesFolder = (n: Notification): boolean => {
     const isSender = keys.has(actorKey(n.from))
-    const myRec = myRecipientOf(n, keys)
+    const myRecipients = (n.recipients ?? []).filter(recipient => keys.has(actorKey(recipient.ref)))
     switch (folder) {
       case 'inbox':
       case 'received':
-        return !!myRec
+        return myRecipients.length > 0
       case 'sent':
         return isSender
       case 'freeze':
         return n.frozen === true
+      case 'vacancies':
+        return false
       default: {
         const s = STATUS_FOLDERS[folder]
-        const asRecipient = !!myRec && myRec.status === s
+        const asRecipient = myRecipients.some(recipient => recipient.status === s)
         const asSender = isSender && (n.recipients ?? []).some((rc) => rc.status === s)
         return asRecipient || asSender
       }
@@ -245,7 +243,7 @@ export function Notifications() {
 
   return (
     <div className="classic-communications classic-notes-page">
-      <header className="classic-communication-heading"><div><h1>{t('notification')}</h1><p>{inboxPending ? L(isRtl, `${inboxPending} awaiting your response`, `${inboxPending} بانتظار ردك`) : L(isRtl, 'Your requests and official correspondence', 'طلباتك ومراسلاتك الرسمية')}</p></div></header>
+      <header className="classic-communication-heading"><div><h1>{t('notification')}</h1><p>{inboxPending ? L(isRtl, `${inboxPending} need your attention`, `${inboxPending} تحتاج انتباهك`) : L(isRtl, 'Your requests and official correspondence', 'طلباتك ومراسلاتك الرسمية')}</p></div></header>
 
       <div className="classic-notes-shell">
         {/* Folders reflow into a grid on phones so every destination stays reachable. */}
@@ -253,11 +251,11 @@ export function Notifications() {
           {FOLDERS.map((f) => (
             <button type="button" key={f.key} aria-current={folder === f.key ? 'page' : undefined} onClick={() => setFolder(f.key)} className={cx('classic-note-folder', folder === f.key && 'classic-note-folder-active')}>
               <span>
-                {t(f.labelKey)}
+                {f.key === 'vacancies' ? L(isRtl, 'Vacancy Log', 'سجل الوظائف') : t(f.labelKey)}
               </span>
-              {f.key === 'inbox' && inboxPending > 0 && (
+              {((f.key === 'inbox' && inboxPending > 0) || (f.key === 'sent' && sentUnread > 0)) && (
                   <span className="classic-mail-folder-count classic-mail-folder-count-unread">
-                    {inboxPending}
+                    {f.key === 'sent' ? sentUnread : inboxPending}
                   </span>
               )}
             </button>
@@ -265,6 +263,7 @@ export function Notifications() {
         </nav>
 
         <div className="classic-notes-main">
+          {folder === 'vacancies' ? <VacancyLog /> : <>
           {/* Subject search + Advanced */}
           <div className="classic-mail-search-row">
             <div className="relative flex-1">
@@ -307,6 +306,7 @@ export function Notifications() {
               ))}
             </div>
           )}
+          </>}
         </div>
       </div>
 
@@ -342,7 +342,7 @@ export function Notifications() {
 
 // ── Advanced multi-field search sheet ───────────────────────────────────────────
 const ADV_KIND_OPTIONS: NoteKind[] = ['task', 'calendar', 'offer', 'event', 'training', 'tender', 'other']
-const ADV_EVAL_OPTIONS: EvalType[] = ['subject', 'event', 'performance', 'person', 'organization']
+const ADV_EVAL_OPTIONS: EvalType[] = Array.from(new Set(Object.values(ASSESSMENT_TYPE_OPTIONS).flat().filter((value): value is EvalType => !!value)))
 
 function AdvancedSearchSheet({
   open,
@@ -410,7 +410,7 @@ function AdvancedSearchSheet({
             ))}
             {ADV_EVAL_OPTIONS.map((e) => (
               <option key={`eval:${e}`} value={`eval:${e}`}>
-                {bl(EVAL_TYPE_LABELS[e], lang)}
+                {bl(draft.tool === 'valuation' ? assessmentTypeLabel('valuation', e) : EVAL_TYPE_LABELS[e], lang)}
               </option>
             ))}
           </Select>
@@ -464,11 +464,7 @@ function NoteCard({
   const myRec = (note.recipients ?? []).find((rc) => keys.has(actorKey(rc.ref)))
 
   // Unread dot: sender sees recipient-authored updates; recipient sees sender-authored ones.
-  const unread = isSender
-    ? (note.recipients ?? []).some((rc) => hasUnseen(rc.thread, keys))
-    : myRec
-      ? hasUnseen(myRec.thread, keys)
-      : false
+  const unread = notificationHasUnseen(note, keys)
 
   return (
     <button type="button" className={cx('classic-note-card glass-card', unread && 'classic-note-card-unread')} onClick={onOpen}>
@@ -517,7 +513,7 @@ function NoteCard({
         {isSender ? (
           <StatusRollup recipients={note.recipients ?? []} isRtl={isRtl} />
         ) : myRec ? (
-          <Badge tone={STATUS_TONE[myRec.status]}>{statusLabel(myRec.status, isRtl)}</Badge>
+          <Badge tone={STATUS_TONE[myRec.status]}>{recipientStatusLabel(myRec, lang)}</Badge>
         ) : null}
       </div>
     </button>
@@ -526,7 +522,8 @@ function NoteCard({
 
 function StatusRollup({ recipients, isRtl }: { recipients: NoteRecipient[]; isRtl: boolean }) {
   const counts = new Map<NoteStatus, number>()
-  recipients.forEach((rc) => counts.set(rc.status, (counts.get(rc.status) ?? 0) + 1))
+  recipients.filter(rc => !isNotResponded(rc)).forEach((rc) => counts.set(rc.status, (counts.get(rc.status) ?? 0) + 1))
+  const notResponded = recipients.filter(isNotResponded).length
   const order: NoteStatus[] = ['pending', 'accepted', 'clarify', 'rejected', 'closed']
   return (
     <>
@@ -537,6 +534,7 @@ function StatusRollup({ recipients, isRtl }: { recipients: NoteRecipient[]; isRt
             {counts.get(s)} {statusLabel(s, isRtl)}
           </Badge>
         ))}
+      {notResponded > 0 && <Badge tone="slate">{notResponded} {L(isRtl, 'Not Respond', 'لم يرد')}</Badge>}
     </>
   )
 }
@@ -566,37 +564,81 @@ function NoteThreadSheet({
   const cancelNotification = useStore((s) => s.cancelNotification)
   const messageAllRecipients = useStore((s) => s.messageAllRecipients)
   const editNotification = useStore((s) => s.editNotification)
+  const markNotificationRead = useStore((s) => s.markNotificationRead)
   const markNoteThreadRead = useStore((s) => s.markNoteThreadRead)
   const rateNotification = useStore((s) => s.rateNotification)
   const setBallotChoice = useStore((s) => s.setBallotChoice)
   const toggleSectionChoice = useStore((s) => s.toggleSectionChoice)
   const signNoteAccept = useStore((s) => s.signNoteAccept)
   const payNote = useStore((s) => s.payNote)
+  const sweepDeadlines = useStore((s) => s.sweepDeadlines)
+  const active = useStore((s) => s.active)
+  const resolve = useResolveActor()
 
   const [editing, setEditing] = useState(false)
   const [msgAllOpen, setMsgAllOpen] = useState(false)
   const [msgAllText, setMsgAllText] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
+  const [perspective, setPerspective] = useState<{ noteId: string; key: string } | null>(null)
 
-  const isSender = !!note && keys.has(actorKey(note.from))
-  const myRec = note ? (note.recipients ?? []).find((rc) => keys.has(actorKey(rc.ref))) : undefined
+  const availableViews = note ? [note.from, ...(note.recipients ?? []).map(recipient => recipient.ref)]
+    .filter((actor, index, actors) => keys.has(actorKey(actor)) && actors.findIndex(other => actorKey(other) === actorKey(actor)) === index) : []
+  const activeKey = active ? actorKey(active) : ''
+  const preferredKey = perspective?.noteId === note?.id ? perspective?.key : activeKey
+  const viewKey = availableViews.some(actor => actorKey(actor) === preferredKey) ? preferredKey : availableViews[0] ? actorKey(availableViews[0]) : ''
+  const isSender = !!note && viewKey === actorKey(note.from)
+  const myRec = note ? (note.recipients ?? []).find((rc) => actorKey(rc.ref) === viewKey) : undefined
   // The owned identity acting on this note: its sender if I sent it, else my recipient ref.
   const myKey = myRec ? actorKey(myRec.ref) : ''
 
-  // Mark the threads I'm looking at as read, acting as the owned identity.
+  // Mark only the identity and private threads actually visible in this view.
   const noteId = note?.id
+  const reader = isSender ? note?.from : myRec?.ref
+  const readerKey = reader ? actorKey(reader) : ''
+  const viewedThreads = isSender ? note?.recipients ?? [] : myRec ? [myRec] : []
+  const unreadToken = viewedThreads.flatMap(rc => rc.thread.filter(entry => !(entry.readBy ?? []).includes(readerKey)).map(entry => entry.id)).join('|')
+  useEffect(() => { if (noteId) sweepDeadlines() }, [noteId, sweepDeadlines])
   useEffect(() => {
-    if (!note) return
-    if (isSender) (note.recipients ?? []).forEach((rc) => markNoteThreadRead(note.id, actorKey(rc.ref), note.from))
-    else if (myRec) markNoteThreadRead(note.id, actorKey(myRec.ref), myRec.ref)
+    if (!note || !reader) return
+    if (!(note.readBy ?? []).includes(readerKey)) markNotificationRead(note.id, reader)
+    viewedThreads.forEach(rc => {
+      if (rc.thread.some(entry => !(entry.readBy ?? []).includes(readerKey))) markNoteThreadRead(note.id, actorKey(rc.ref), reader)
+    })
+    // Read newly arrived entries while their conversation is already open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteId, readerKey, unreadToken])
+  useEffect(() => {
     setEditing(false)
+    setMsgAllOpen(false)
+    setDownloadError('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId])
 
-  if (!note) return null
+  if (!note || !reader) return null
+  const viewKeys = new Set([readerKey])
+  const senderLocked = !!note.cancelled || isNoteClosed(note) || isAssessmentPastDeadline(note)
+  const download = async () => {
+    if (downloading) return
+    setDownloading(true)
+    setDownloadError('')
+    try {
+      await downloadNoteWorkbook(note, resolve, lang)
+    } catch {
+      setDownloadError(L(isRtl, 'The report could not be downloaded. Please try again.', 'تعذر تنزيل التقرير. يرجى المحاولة مرة أخرى.'))
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   return (
     <Sheet open={!!note} onClose={onClose} title={note.subject} className="classic-note-thread-dialog">
       <div className="space-y-4 pb-2">
+        {availableViews.length > 1 && <Field label={L(isRtl, 'View as', 'العرض بصفة')}>
+          <Select value={viewKey} onChange={event => setPerspective({ noteId: note.id, key: event.target.value })}>
+            {availableViews.map(actor => <option key={actorKey(actor)} value={actorKey(actor)}>{resolveName(actor)} — {actorKey(actor) === actorKey(note.from) ? t('sent') : t('received')}</option>)}
+          </Select>
+        </Field>}
         {/* Envelope */}
         <div className="space-y-2 rounded-2xl bg-slate-50 p-3">
           <div className="flex items-center justify-between gap-2">
@@ -615,7 +657,7 @@ function NoteThreadSheet({
           <ActorLine actor={note.from} size={32} />
           {note.body && <p className="whitespace-pre-wrap text-sm text-slate-700">{note.body}</p>}
           {isAssessment(note.kind) && note.evalType && (
-            <Badge tone="violet">{bl(EVAL_TYPE_LABELS[note.evalType as EvalType], lang)}</Badge>
+            <Badge tone="violet">{bl(assessmentTypeLabel(note.kind, note.evalType as EvalType), lang)}</Badge>
           )}
           {note.ballot && note.ballot.length > 0 && (
             <ol className="ms-4 list-decimal space-y-0.5 text-sm text-slate-700">
@@ -645,31 +687,35 @@ function NoteThreadSheet({
         </div>
 
         {/* Sender controls */}
-        {isSender && !note.frozen && !note.cancelled && (
+        {isSender && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setEditing((v) => !v)}>
-              <Pencil size={14} /> {t('editNote')}
+            <Button size="sm" variant="secondary" disabled={senderLocked || !!note.frozen} onClick={() => setEditing((v) => !v)}>
+              <Pencil size={14} /> {L(isRtl, 'Edit', 'تعديل')}
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => freezeNotification(note.id)}>
-              <Lock size={14} /> {t('freeze')}
+            <Button size="sm" variant="secondary" disabled={senderLocked} onClick={() => note.frozen ? unfreezeNotification(note.id) : freezeNotification(note.id)}>
+              {note.frozen ? <LockOpen size={14} /> : <Lock size={14} />} {note.frozen ? t('unfreeze') : t('freeze')}
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => { setMsgAllText(''); setMsgAllOpen(true) }}>
+            <Button size="sm" variant="secondary" disabled={senderLocked || !!note.frozen} onClick={() => { setMsgAllText(''); setMsgAllOpen(true) }}>
               <Send size={14} /> {t('messageAll')}
             </Button>
-            <Button size="sm" variant="danger" onClick={() => cancelNotification(note.id)}>
+            <Button size="sm" variant="danger" disabled={senderLocked} onClick={() => cancelNotification(note.id)}>
               <Ban size={14} /> {t('cancel')}
+            </Button>
+            <Button size="sm" variant="secondary" disabled={downloading} onClick={download}>
+              <Download size={14} /> {downloading ? L(isRtl, 'Preparing…', 'جارٍ التحضير…') : L(isRtl, 'Download', 'تنزيل')}
             </Button>
           </div>
         )}
+        {downloadError && <p role="alert" className="text-sm text-rose-600">{downloadError}</p>}
 
         <Sheet
-          open={msgAllOpen}
+          open={msgAllOpen && !senderLocked && !note.frozen}
           onClose={() => setMsgAllOpen(false)}
           title={t('messageAll')}
           footer={
             <Button
               full
-              disabled={!msgAllText.trim()}
+              disabled={!msgAllText.trim() || senderLocked || !!note.frozen}
               onClick={() => {
                 messageAllRecipients(note.id, msgAllText)
                 setMsgAllOpen(false)
@@ -686,18 +732,7 @@ function NoteThreadSheet({
           </div>
         </Sheet>
 
-        {isSender && note.frozen && !note.cancelled && (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => unfreezeNotification(note.id)}>
-              <LockOpen size={14} /> {t('unfreeze')}
-            </Button>
-            <Button size="sm" variant="danger" onClick={() => cancelNotification(note.id)}>
-              <Ban size={14} /> {t('cancel')}
-            </Button>
-          </div>
-        )}
-
-        {isSender && editing && (
+        {isSender && editing && !senderLocked && !note.frozen && (
           <EditForm
             note={note}
             onSave={(patch) => {
@@ -719,13 +754,13 @@ function NoteThreadSheet({
             {isAssessment(note.kind) && <AssessmentTally note={note} isRtl={isRtl} lang={lang} t={t} />}
             {(note.recipients ?? []).map((rc) =>
               isAssessment(note.kind) ? (
-                <AssessmentSenderSection key={actorKey(rc.ref)} note={note} rc={rc} isRtl={isRtl} lang={lang} t={t} />
+                <AssessmentSenderSection key={actorKey(rc.ref)} note={note} rc={rc} keys={viewKeys} isRtl={isRtl} lang={lang} t={t} />
               ) : (
                 <RecipientSection
                   key={actorKey(rc.ref)}
                   note={note}
                   rc={rc}
-                  keys={keys}
+                  keys={viewKeys}
                   frozen={!!note.frozen || !!note.cancelled}
                   onReply={(text) => postNoteMessage(note.id, actorKey(rc.ref), text, undefined, note.from)}
                   resolveName={resolveName}
@@ -741,6 +776,7 @@ function NoteThreadSheet({
             <AssessmentReaction
               note={note}
               rc={myRec}
+              keys={viewKeys}
               frozen={!!note.frozen || !!note.cancelled}
               onRate={(rating) => rateNotification(note.id, myKey, rating)}
               onChoice={(i, choice) => setBallotChoice(note.id, myKey, i, choice)}
@@ -754,7 +790,7 @@ function NoteThreadSheet({
             <RecipientView
               note={note}
               rc={myRec}
-              keys={keys}
+              keys={viewKeys}
               frozen={!!note.frozen || !!note.cancelled}
               onRespond={(status, text) => respondNotification(note.id, myKey, status, text)}
               onMessage={(text) => postNoteMessage(note.id, myKey, text, undefined, myRec.ref)}
@@ -1002,6 +1038,8 @@ function AssessmentResult({
   lang: 'en' | 'ar'
   t: (k: string) => string
 }) {
+  if (isNotResponded(rc)) return <Badge tone="slate">{L(isRtl, 'Not Respond', 'لم يرد')}</Badge>
+  if (rc.status !== 'closed') return <Badge tone="amber">{statusLabel('pending', isRtl)}</Badge>
   if (isBallotKind(note.kind)) {
     if ((note.sections?.length ?? 0) > 0) {
       return (
@@ -1064,78 +1102,30 @@ function AssessmentTally({
   t: (k: string) => string
 }) {
   const recipients = note.recipients ?? []
-  const pct = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0)
-
-  if (isBallotKind(note.kind)) {
-    if ((note.sections?.length ?? 0) > 0) {
-      return (
-        <div className="space-y-2 rounded-2xl bg-slate-50 p-3">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('tally')}</div>
-          {(note.sections ?? []).map((sec, si) => {
-            // Percent base = recipients who voted in THIS section (responders), matching
-            // the ballot/valuation tallies rather than all recipients.
-            const voters = recipients.filter((rc) => (rc.sectionChoices?.[si] ?? []).length > 0).length
-            return (
-              <div key={si} className="space-y-0.5 text-[12px]">
-                <div className="truncate text-slate-700">{sec.name || `${t('sections')} ${si + 1}`}</div>
-                <div className="ps-3">
-                  {sec.options.map((opt) => {
-                    const n = recipients.filter((rc) => (rc.sectionChoices?.[si] ?? []).includes(opt)).length
-                    return (
-                      <div key={opt} className="flex items-center justify-between gap-2 text-slate-500">
-                        <span className="truncate">{opt}</span>
-                        <span className="tabular-nums">{n} ({pct(n, voters)}%)</span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )
-    }
-    const ballot = note.ballot ?? []
-    if (ballot.length === 0) return null
-    return (
-      <div className="space-y-2 rounded-2xl bg-slate-50 p-3">
-        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('tally')}</div>
-        {ballot.map((item, i) => {
-          const choices = recipients.map((rc) => rc.ballotChoices?.[i] ?? null)
-          const agree = choices.filter((c) => c === 'agree').length
-          const disagree = choices.filter((c) => c === 'disagree').length
-          const total = agree + disagree
-          return (
-            <div key={i} className="space-y-0.5 text-[12px]">
-              <div className="truncate text-slate-700">{i + 1}. {item}</div>
-              <div className="flex flex-wrap gap-x-4 gap-y-0.5 ps-3 text-slate-500">
-                <span><span className="font-semibold text-emerald-600">{t('agree')}</span>: {agree} ({pct(agree, total)}%)</span>
-                <span><span className="font-semibold text-rose-600">{t('disagree')}</span>: {disagree} ({pct(disagree, total)}%)</span>
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    )
-  }
-
-  // valuation: count per rating scale type + percent
-  const rated = recipients.map((rc) => rc.rating).filter(Boolean) as RatingKey[]
-  const total = rated.length
-  const rows = RATING_ORDER.map((k) => ({ k, n: rated.filter((r) => r === k).length })).filter((row) => row.n > 0)
+  const rows = assessmentSummary(note, lang)
+  const groups = Array.from(new Set(rows.map(row => row.groupId)))
+  const notRespondedLabel = L(isRtl, 'Not Respond', 'لم يرد')
+  const pendingLabel = statusLabel('pending', isRtl)
   return (
-    <div className="space-y-1.5 rounded-2xl bg-slate-50 p-3">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('tally')}</div>
-      {rows.length === 0 ? (
-        <div className="text-[12px] text-slate-400">{t('empty')}</div>
-      ) : (
-        rows.map(({ k, n }) => (
-          <div key={k} className="flex items-center justify-between gap-2 text-[12px]">
-            <span className="text-slate-700">{bl(RATING_LABELS[k], lang)}</span>
-            <span className="tabular-nums text-slate-500">{n} ({pct(n, total)}%)</span>
-          </div>
-        ))
-      )}
+    <div className="space-y-3 rounded-2xl bg-slate-50 p-3" data-testid="assessment-tally">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-slate-700">{t('tally')}</span>
+        <span className="text-slate-500">{L(isRtl, 'Total recipients', 'إجمالي المستلمين')}: <strong>{recipients.length}</strong></span>
+      </div>
+      {groups.map(groupId => {
+        const groupRows = rows.filter(row => row.groupId === groupId)
+        const visibleRows = note.kind === 'valuation'
+          ? groupRows.filter(row => row.count > 0 || row.outcome === notRespondedLabel || row.outcome === pendingLabel)
+          : groupRows
+        return <div key={groupId} className="space-y-1.5 text-xs">
+          {note.kind !== 'valuation' && <h3 className="break-words font-semibold text-slate-700">{groupRows[0].group}</h3>}
+          {visibleRows.map((row, index) => <div key={index} className="flex items-start justify-between gap-3">
+            <span className="min-w-0 break-words text-slate-600">{row.outcome}</span>
+            <span className="shrink-0 tabular-nums text-slate-600">{row.count} ({Math.round(row.share * 100)}%)</span>
+          </div>)}
+        </div>
+      })}
+      {note.sections?.some(section => section.max > 1) && <p className="text-[11px] text-slate-500">{L(isRtl, 'Percentages use all recipients. Multiple selections can total more than 100%.', 'النسب محسوبة من جميع المستلمين. قد يتجاوز مجموع الاختيارات المتعددة ١٠٠٪.')}</p>}
     </div>
   )
 }
@@ -1144,12 +1134,14 @@ function AssessmentTally({
 function AssessmentSenderSection({
   note,
   rc,
+  keys,
   isRtl,
   lang,
   t,
 }: {
   note: Notification
   rc: NoteRecipient
+  keys: Set<string>
   isRtl: boolean
   lang: 'en' | 'ar'
   t: (k: string) => string
@@ -1158,9 +1150,10 @@ function AssessmentSenderSection({
     <div className="space-y-2 rounded-2xl border border-slate-100 p-3">
       <div className="flex items-center justify-between gap-2">
         <ActorLine actor={rc.ref} size={28} />
-        <Badge tone={STATUS_TONE[rc.status]}>{statusLabel(rc.status, isRtl)}</Badge>
+        <Badge tone={STATUS_TONE[rc.status]}>{recipientStatusLabel(rc, lang)}</Badge>
       </div>
       <AssessmentResult note={note} rc={rc} isRtl={isRtl} lang={lang} t={t} />
+      <ThreadList thread={rc.thread} keys={keys} lang={lang} isRtl={isRtl} t={t} />
     </div>
   )
 }
@@ -1169,6 +1162,7 @@ function AssessmentSenderSection({
 function AssessmentReaction({
   note,
   rc,
+  keys,
   frozen,
   onRate,
   onChoice,
@@ -1180,6 +1174,7 @@ function AssessmentReaction({
 }: {
   note: Notification
   rc: NoteRecipient
+  keys: Set<string>
   frozen: boolean
   onRate: (rating: RatingKey) => void
   onChoice: (index: number, choice: 'agree' | 'disagree') => void
@@ -1193,16 +1188,16 @@ function AssessmentReaction({
   const sections = note.sections ?? []
   const hasSections = sections.length > 0
   const ballot = note.ballot ?? []
-  const allChosen = hasSections
-    ? sections.every((s, i) => (rc.sectionChoices?.[i]?.length ?? 0) >= Math.min(s.max, s.options.length))
-    : isBallotKind(note.kind) && ballot.every((_, i) => (rc.ballotChoices?.[i] ?? null) != null)
+  const allChosen = hasCompleteAssessment(note, rc)
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t('conversation')}</span>
-        <Badge tone={STATUS_TONE[rc.status]}>{statusLabel(rc.status, isRtl)}</Badge>
+        <Badge tone={STATUS_TONE[rc.status]}>{recipientStatusLabel(rc, lang)}</Badge>
       </div>
+
+      <ThreadList thread={rc.thread} keys={keys} lang={lang} isRtl={isRtl} t={t} />
 
       {locked ? (
         <>
@@ -1352,9 +1347,9 @@ function ThreadEntryView({
   if (e.type === 'system') {
     const label =
       e.text === 'frozen'
-        ? t('frozen')
+        ? L(isRtl, 'The sender froze this note (no reply).', 'جمّد المرسل هذه الإفادة (بلا رد).')
         : e.text === 'unfrozen'
-          ? L(isRtl, 'Unfrozen', 'تم إلغاء التجميد')
+          ? L(isRtl, 'The sender unfroze this note (no reply).', 'ألغى المرسل تجميد هذه الإفادة (بلا رد).')
           : e.text === 'cancelled'
             ? t('cancelled')
             : e.text === 'deadline-open'
@@ -1491,31 +1486,36 @@ function EditForm({
   const [targetDate, setTargetDate] = useState(note.targetDate ? note.targetDate.slice(0, 10) : '')
   const [targetTime, setTargetTime] = useState(note.targetTime ?? '')
   const [targetVenue, setTargetVenue] = useState(note.targetVenue ?? '')
-  const valid = subject.trim().length > 0 && body.trim().length > 0
+  const assessment = isAssessment(note.kind)
+  const valid = assessment ? targetDate.length > 0 : subject.trim().length > 0 && body.trim().length > 0
 
   return (
     <div className="space-y-3 rounded-2xl border border-gate-100 bg-gate-50/40 p-3">
+      {!assessment && <>
       <Field label={t('subject')} required>
         <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
       </Field>
       <Field label={t('body')} required>
         <Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
-      <Field label={t('targetDate')}>
+      </>}
+      <Field label={t('targetDate')} required={assessment}>
         <Input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
       </Field>
+      {!assessment && <>
       <Field label={t('targetTime')} hint={t('optional')}>
         <Input type="time" value={targetTime} onChange={(e) => setTargetTime(e.target.value)} />
       </Field>
       <Field label={t('targetVenue')} hint={t('optional')}>
         <Input value={targetVenue} onChange={(e) => setTargetVenue(e.target.value)} />
       </Field>
+      </>}
       <div className="flex gap-2">
         <Button
           size="sm"
           disabled={!valid}
           onClick={() =>
-            onSave({
+            onSave(assessment ? { targetDate } : {
               subject: subject.trim(),
               body: body.trim(),
               targetDate: targetDate || '',

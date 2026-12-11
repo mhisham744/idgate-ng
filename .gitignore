@@ -8,6 +8,8 @@ dist-ssr
 !.vscode/extensions.json
 .vercel
 .netlify
+test-results/
+playwright-report/
 
 # Capacitor native build artifacts (the project scaffolding IS committed;
 # only generated/build output is ignored). See CAPACITOR.md.

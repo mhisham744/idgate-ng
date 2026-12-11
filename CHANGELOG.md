@@ -15,6 +15,19 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.5.0 — 2026-12-11
+Concept Notes 7/17–9/17: Tools, Statements, Pending/Duties and navigation.
+
+- Personal accounts can create notifications without a signature field. Other Notes require a response; notification and valuation labels match the updated specification.
+- Voting and Election have subject descriptions; Election sections have individual descriptions.
+- Statements includes an organization-scoped Vacancy Log for saved and posted vacancies, with draft editing and one-time publication alerts.
+- Unread counts include private conversations, broadcasts, edits, cancellation, freeze changes and deadlines, scoped to the identity viewing the thread.
+- Notification, Valuation, Voting and Election support Excel reports with metadata, results, recipients and status history. Closed notes lock sender mutations.
+- Assessments close unfinished recipients as Not Respond at their deadline, count every recipient in results, exclude unsubmitted drafts, and allow date-only edits.
+- Pending shows status totals; Duties shows the active identity's own open subjects. New shared-role actions record the current human host.
+- Identity moves to the top of navigation. Tools and Settings follow the requested vertical section order; Wallet follows Digital Tawkeel in Settings.
+- Calendar dates retain their chosen day across timezones. Added Chromium/WebKit lifecycle, responsive UI, report and compiled-build checks, plus a business testing walkthrough.
+
 ## v1.4.0 — 2026-12-10
 Bug fixes + Concept Note 5/17 (Home) + Concept Note 6/17 (Messages).
 

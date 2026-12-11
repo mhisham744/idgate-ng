@@ -5,10 +5,11 @@ import type { ReactNode } from 'react'
 import type { Notification, NoteStatus, Presence } from '@/types'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
-import { useMyInbox, threadHasUnseen } from '@/lib/userScope'
+import { useMyInbox } from '@/lib/userScope'
 import { actorKey, relativeTime } from '@/lib/identity'
 import { ActorLine } from '@/components/identity'
 import { NOTE_KIND_LABELS } from '@/data/reference'
+import { isNotResponded, noteHasUnseen } from '@/lib/notifications'
 import { MiniCalendar } from '@/components/MiniCalendar'
 import { Badge, Card, EmptyState, Sheet, cx } from '@/ui/primitives'
 
@@ -53,6 +54,12 @@ export function StatusBar() {
   const virtuals = useStore((s) => s.virtuals)
   const presence = useStore((s) => s.myPresence())
   const setPresence = useStore((s) => s.setPresence)
+  const active = useStore((s) => s.active)
+  const notifications = useStore((s) => s.notifications)
+  const activeKey = active ? actorKey(active) : ''
+  // Duties belong to the acting account even when the inbox combines identities.
+  const duties = notifications.filter((n) => !n.cancelled && n.needsResponse &&
+    (n.recipients ?? []).some((rc) => actorKey(rc.ref) === activeKey && rc.status !== 'closed'))
 
   const [sheet, setSheet] = useState<null | 'pending' | 'duties' | 'calendar' | 'status'>(null)
   const close = () => setSheet(null)
@@ -74,7 +81,7 @@ export function StatusBar() {
           dot={inbox.senderUnread > 0}
           onClick={() => setSheet('pending')}
         />
-        <Cell icon={<ListTodo size={20} />} label={t('duties')} count={inbox.myDuties.length} onClick={() => setSheet('duties')} />
+        <Cell icon={<ListTodo size={20} />} label={t('duties')} count={duties.length} onClick={() => setSheet('duties')} />
         <Cell icon={<CalendarDays size={20} />} label={t('calendar')} onClick={() => setSheet('calendar')} />
         <Cell
           icon={
@@ -128,22 +135,22 @@ export function StatusBar() {
           <NoteList
             notes={inbox.senderPending.map((n) => ({
               note: n,
-              dot: (n.recipients ?? []).some((rc) => threadHasUnseen(rc, keys)),
+              dot: noteHasUnseen(n, new Set([actorKey(n.from)])),
             }))}
             emptyLabel={t('pending')}
             onOpen={goNote}
             lang={lang}
             isRtl={isRtl}
-            showStatus
+            statusMode="summary"
           />
         ) : inbox.sentPendingContacts.length === 0 && inbox.sentPendingLinks.length === 0 ? (
           <EmptyState title={t('pending')} subtitle={isRtl ? 'لا يوجد شيء.' : 'Nothing here.'} />
         ) : null}
       </Sheet>
 
-      {/* Accepted-not-closed duties */}
+      {/* Open subjects for the active recipient, with only that account's status. */}
       <Sheet open={sheet === 'duties'} onClose={close} title={t('duties')}>
-        <NoteList notes={inbox.myDuties.map((n) => ({ note: n, dot: false }))} emptyLabel={t('duties')} onOpen={goNote} lang={lang} isRtl={isRtl} showStatus />
+        <NoteList notes={duties.map((n) => ({ note: n, dot: noteHasUnseen(n, new Set([activeKey])) }))} emptyLabel={t('duties')} onOpen={goNote} lang={lang} isRtl={isRtl} statusMode="own" recipientKey={activeKey} />
       </Sheet>
 
       <Sheet open={sheet === 'calendar'} onClose={close} title={t('calendar')}>
@@ -184,14 +191,16 @@ function NoteList({
   onOpen,
   lang,
   isRtl,
-  showStatus,
+  statusMode,
+  recipientKey,
 }: {
   notes: { note: Notification; dot: boolean }[]
   emptyLabel: string
   onOpen: () => void
   lang: 'en' | 'ar'
   isRtl: boolean
-  showStatus?: boolean
+  statusMode?: 'summary' | 'own'
+  recipientKey?: string
 }) {
   if (notes.length === 0) return <EmptyState title={emptyLabel} subtitle={isRtl ? 'لا يوجد شيء.' : 'Nothing here.'} />
   return (
@@ -210,13 +219,12 @@ function NoteList({
               <span className="ms-auto text-[10px] text-slate-400">{relativeTime(note.createdAt, lang)}</span>
             </div>
             <div className="mt-1 truncate text-sm font-semibold text-slate-800">{note.subject}</div>
-            {showStatus && (
+            {statusMode && (
               <div className="mt-1 flex flex-wrap gap-1">
-                {(note.recipients ?? []).map((rc) => (
-                  <Badge key={actorKey(rc.ref)} tone={STATUS_TONE[rc.status]}>
-                    {rc.status}
-                  </Badge>
-                ))}
+                {statusMode === 'summary' ? <NoteStatusCounts note={note} isRtl={isRtl} /> :
+                  (note.recipients ?? []).filter((rc) => actorKey(rc.ref) === recipientKey).slice(0, 1).map((rc) => (
+                    <Badge key={actorKey(rc.ref)} tone={STATUS_TONE[rc.status]}>{statusText(rc.status, isRtl)}</Badge>
+                  ))}
               </div>
             )}
           </div>
@@ -224,6 +232,26 @@ function NoteList({
       ))}
     </div>
   )
+}
+
+function statusText(status: NoteStatus, isRtl: boolean) {
+  const labels: Record<NoteStatus, [string, string]> = {
+    pending: ['Pending', 'قيد الانتظار'], accepted: ['Accepted', 'مقبول'],
+    rejected: ['Rejected', 'مرفوض'], clarify: ['Clarify', 'توضيح'], closed: ['Closed', 'مغلق'],
+  }
+  return labels[status][isRtl ? 1 : 0]
+}
+
+function NoteStatusCounts({ note, isRtl }: { note: Notification; isRtl: boolean }) {
+  const recipients = note.recipients ?? []
+  const notResponded = recipients.filter(isNotResponded).length
+  return <>
+    {(['pending', 'accepted', 'rejected', 'clarify', 'closed'] as NoteStatus[]).map((status) => {
+      const count = recipients.filter((rc) => rc.status === status && !isNotResponded(rc)).length
+      return count ? <Badge key={status} tone={STATUS_TONE[status]}>{statusText(status, isRtl)} {count}</Badge> : null
+    })}
+    {notResponded > 0 && <Badge>{isRtl ? 'لم يستجب' : 'Not Respond'} {notResponded}</Badge>}
+  </>
 }
 
 function Cell({

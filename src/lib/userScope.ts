@@ -3,6 +3,7 @@ import { useStore } from '@/store'
 import { actorKey } from '@/lib/identity'
 import { useLang, bl } from '@/i18n'
 import { STRUCTURE_LABELS } from '@/data/reference'
+import { noteThreadHasUnseen, notificationHasUnseen } from '@/lib/notifications'
 import type { ActorRef, Group, LegalEntity, Message, Notification, NoteRecipient, Post, StructureKind, StructureNode } from '@/types'
 
 const STRUCTURE_KINDS: StructureKind[] = ['corporate', 'relation', 'organization', 'geographical']
@@ -13,6 +14,8 @@ export interface MyInbox {
   keys: Set<string>
   /** Unread messages addressed to any of my accounts (excludes ones I sent or hid). */
   unreadMessages: number
+  /** Notes carrying an unread envelope or private thread activity in the selected scope. */
+  unreadNotes: number
   /** Received notes needing a reaction that I haven't reacted to yet (→ Notification button). */
   nonReactedNotes: Notification[]
   /** Notes I sent where at least one recipient hasn't closed yet (→ Pending button). */
@@ -69,7 +72,7 @@ export function myRecipientOf(n: Notification, keys: Set<string>): NoteRecipient
 /** Does one recipient's thread hold an entry authored by someone else that I haven't read? */
 export function threadHasUnseen(rc: NoteRecipient, keys: Set<string>): boolean {
   return rc.thread.some(
-    (e) => !keys.has(actorKey(e.by)) && !(e.readBy ?? []).some((k) => keys.has(k)),
+    (entry) => !keys.has(actorKey(entry.by)) && !(entry.readBy ?? []).some((key) => keys.has(key)),
   )
 }
 
@@ -124,6 +127,7 @@ export function useMyInbox(): MyInbox {
 
     const now = Date.now()
     const unreadMessages = messages.filter((m) => isUnreadFor(m, keys, now)).length
+    const unreadNotes = notifications.filter((note) => notificationHasUnseen(note, keys)).length
 
     const nonReactedNotes: Notification[] = []
     const senderPending: Notification[] = []
@@ -133,24 +137,24 @@ export function useMyInbox(): MyInbox {
 
     for (const n of notifications) {
       const iAmSender = keys.has(actorKey(n.from))
-      const mine = myRecipientOf(n, keys)
+      const mine = (n.recipients ?? []).filter((rc) => keys.has(actorKey(rc.ref)))
 
       // A cancelled note is terminal like closed: it drops from Pending and Duties.
       if (n.cancelled) continue
 
-      if (mine && n.needsResponse && mine.status === 'pending' && !n.frozen) nonReactedNotes.push(n)
+      if (n.needsResponse && mine.some((rc) => rc.status === 'pending') && !n.frozen) nonReactedNotes.push(n)
       // Duties: a received note stays in Duties until it is CLOSED — even once
       // accepted / rejected / clarified (Final Test 6: Top bar › Duties).
-      if (mine && (mine.status === 'accepted' || mine.status === 'rejected' || mine.status === 'clarify'))
+      if (mine.some((rc) => rc.status === 'accepted' || rc.status === 'rejected' || rc.status === 'clarify'))
         myDuties.push(n)
 
       if (iAmSender) {
         const open = (n.recipients ?? []).some((rc) => rc.status !== 'closed')
         if (open) senderPending.push(n)
-        if ((n.recipients ?? []).some((rc) => threadHasUnseen(rc, keys))) senderUnread++
+        if ((n.recipients ?? []).some((rc) => noteThreadHasUnseen(rc, actorKey(n.from)))) senderUnread++
       }
 
-      if ((iAmSender || !!mine) && n.targetDate) datedItems.push(n)
+      if ((iAmSender || mine.length > 0) && n.targetDate) datedItems.push(n)
     }
 
     const sentPendingContacts = contactRequests.filter((c) => c.status === 'pending' && keys.has(actorKey(c.from)))
@@ -165,7 +169,7 @@ export function useMyInbox(): MyInbox {
     )
     const incomingLinks = linkRequests.filter((l) => l.status === 'pending' && l.targetNormalId === normalId)
 
-    return { keys, unreadMessages, nonReactedNotes, senderPending, senderUnread, myDuties, datedItems, sentPendingContacts, sentPendingLinks, incomingContacts, incomingLinks }
+    return { keys, unreadMessages, unreadNotes, nonReactedNotes, senderPending, senderUnread, myDuties, datedItems, sentPendingContacts, sentPendingLinks, incomingContacts, incomingLinks }
   }, [normalId, active, virtuals, messages, notifications, contactRequests, linkRequests, entities, scope, myActorKeys])
 }
 

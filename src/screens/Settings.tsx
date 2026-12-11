@@ -37,6 +37,7 @@ import {
   LogOut,
   Send,
   ScrollText,
+  WalletCards,
   Bookmark,
   Rss,
 } from 'lucide-react'
@@ -212,6 +213,12 @@ export function Settings() {
           title={t('tawkeel')}
           trailing={Chevron}
           onClick={() => nav('/settings/tawkeel')}
+        />
+        <Row
+          leading={<WalletCards size={20} className="text-gate-600" />}
+          title={L('Identity Wallet', 'محفظة الهوية')}
+          trailing={Chevron}
+          onClick={() => nav('/settings/wallet')}
         />
         <Row
           leading={<Bookmark size={20} className="text-gate-600" />}

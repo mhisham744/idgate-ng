@@ -28,7 +28,7 @@ import {
   INTERACTIVE_TOOLS,
   ASSESSMENT_TOOL_KIND,
   ASSESSMENT_TYPE_OPTIONS,
-  EVAL_TYPE_LABELS,
+  assessmentTypeLabel,
 } from '@/data/reference'
 import type { EvalType } from '@/data/reference'
 import type { ActorRef, TransactionKey } from '@/types'
@@ -88,23 +88,7 @@ export function Tools() {
     <div className="cw-page cw-tools">
       <header className="cw-page-heading">
         <div><p className="cw-eyebrow">{L('YOUR WORKSPACE', 'مساحة عملك')}</p><h1>{L('Tools for every role', 'أدوات لكل دور')}</h1><p>{L('Put your identity to work.', 'استفد من هويتك في أعمالك.')}</p></div>
-        {active && <span className="cw-context-label">{resolve(active).displayName}</span>}
       </header>
-
-      <section className="cw-tool-trust">
-        <div className="cw-section-heading"><h2>{t('credentialsTrust')}</h2></div>
-        <div className="cw-tool-feature-grid">
-          <button type="button" className="cw-tool-feature cw-tool-wallet" onClick={() => navigate('/tools/wallet')}>
-            <WalletCards size={25} /><span><strong>{t('wallet')}</strong><small>{t('walletDesc')}</small></span><ArrowUpRight size={19} />
-          </button>
-          <button type="button" className="cw-tool-feature" onClick={() => navigate('/tools/verify')}>
-            <ShieldCheck size={25} /><span><strong>{t('verifyWithIdgate')}</strong><small>{t('verifyDesc')}</small></span><ArrowUpRight size={19} />
-          </button>
-          {canIssue && <button type="button" className="cw-tool-feature" onClick={() => setIssueOpen(true)}>
-            <FilePlus2 size={25} /><span><strong>{t('issueCredential')}</strong><small>{t('issueCredentialDesc')}</small></span><ArrowUpRight size={19} />
-          </button>}
-        </div>
-      </section>
 
       <div className="cw-tools-layout">
         <section className="cw-tools-primary">
@@ -128,15 +112,30 @@ export function Tools() {
           </div>
         </section>
 
-        <aside className="cw-tools-secondary">
+        <section className="cw-tool-trust">
+          <div className="cw-section-heading"><h2>{t('credentialsTrust')}</h2></div>
+          <div className="cw-tool-feature-grid">
+            <button type="button" className="cw-tool-feature cw-tool-wallet" onClick={() => navigate('/tools/wallet')}>
+              <WalletCards size={25} /><span><strong>{t('wallet')}</strong><small>{t('walletDesc')}</small></span><ArrowUpRight size={19} />
+            </button>
+            <button type="button" className="cw-tool-feature" onClick={() => navigate('/tools/verify')}>
+              <ShieldCheck size={25} /><span><strong>{t('verifyWithIdgate')}</strong><small>{t('verifyDesc')}</small></span><ArrowUpRight size={19} />
+            </button>
+            {canIssue && <button type="button" className="cw-tool-feature" onClick={() => setIssueOpen(true)}>
+              <FilePlus2 size={25} /><span><strong>{t('issueCredential')}</strong><small>{t('issueCredentialDesc')}</small></span><ArrowUpRight size={19} />
+            </button>}
+          </div>
+          {active?.kind === 'virtual' && <div className="cw-tools-identity"><IDGateCodeCard /></div>}
+        </section>
+
+        <section className="cw-tools-secondary">
           <section>
             <div className="cw-section-heading"><h2>{L('Connected services', 'الخدمات المتصلة')}</h2></div>
             <button type="button" className="cw-service-card" onClick={() => navigate('/tools/whatsapp')}>
               <span className="cw-tool-icon"><MessageCircle size={20} /></span><span><strong>{L('WhatsApp test', 'اختبار واتساب')}</strong><small>{L('Exchange messages with your test agent.', 'تبادل الرسائل مع وكيلك التجريبي.')}</small></span><ArrowUpRight size={17} />
             </button>
           </section>
-          {active?.kind === 'virtual' && <section className="cw-tools-identity"><div className="cw-section-heading"><h2>{t('idgateCode')}</h2></div><IDGateCodeCard /></section>}
-        </aside>
+        </section>
       </div>
 
       {/* Demo-only info sheet */}
@@ -212,7 +211,7 @@ function AssessmentComposeSheet({
   const [toGroups, setToGroups] = useState<string[]>([])
   const [subject, setSubject] = useState('')
   const [ballot, setBallot] = useState<string[]>([''])
-  const [sections, setSections] = useState<{ max: number; options: string[] }[]>([{ max: 1, options: [''] }])
+  const [sections, setSections] = useState<{ name: string; max: number; options: string[] }[]>([{ name: '', max: 1, options: [''] }])
   const [targetDate, setTargetDate] = useState('')
   const [targetTime, setTargetTime] = useState('')
 
@@ -227,7 +226,7 @@ function AssessmentComposeSheet({
     setToGroups([])
     setSubject('')
     setBallot([''])
-    setSections([{ max: 1, options: [''] }])
+    setSections([{ name: '', max: 1, options: [''] }])
     setTargetDate('')
     setTargetTime('')
   }
@@ -247,12 +246,13 @@ function AssessmentComposeSheet({
 
   const cleanBallot = ballot.map((b) => b.trim()).filter(Boolean)
   const cleanSections = sections
-    .map((s) => ({ max: Math.max(1, s.max || 1), options: [...new Set(s.options.map((o) => o.trim()).filter(Boolean))] }))
+    .map((s) => ({ name: s.name.trim(), max: Math.max(1, s.max || 1), options: [...new Set(s.options.map((o) => o.trim()).filter(Boolean))] }))
     .filter((s) => s.options.length > 0)
   const valid =
     !!evalType &&
     to.length > 0 &&
-    (isElection ? cleanSections.length > 0 : isBallot ? cleanBallot.length > 0 : subject.trim().length > 0) &&
+    subject.trim().length > 0 &&
+    (isElection ? cleanSections.length === sections.length && cleanSections.every((s) => s.name && s.max <= s.options.length) : isBallot ? cleanBallot.length > 0 : true) &&
     targetDate.length > 0 &&
     targetTime.length > 0
 
@@ -273,18 +273,11 @@ function AssessmentComposeSheet({
           full
           disabled={!valid}
           onClick={() => {
-            if (!kind || !evalType) return
-            const envelope = isElection
-              ? `${cleanSections[0].options[0]}${cleanSections.length > 1 || cleanSections[0].options.length > 1 ? ' …' : ''}`
-              : isBallot
-                ? cleanBallot.length === 1
-                  ? cleanBallot[0]
-                  : `${cleanBallot[0]} (+${cleanBallot.length - 1})`
-                : subject.trim()
+            if (!kind || !evalType || !valid) return
             createNotification({
               kind,
               to,
-              subject: envelope,
+              subject: subject.trim(),
               body: '',
               evalType,
               ballot: isBallot ? cleanBallot : undefined,
@@ -306,11 +299,15 @@ function AssessmentComposeSheet({
             <option value="">{L('Select type…', 'اختر النوع…')}</option>
             {typeOptions.map((opt) => (
               <option key={opt} value={opt}>
-                {bl(EVAL_TYPE_LABELS[opt], lang)}
+                {bl(assessmentTypeLabel(kind ?? 'valuation', opt), lang)}
               </option>
             ))}
           </Select>
         </Field>
+
+        {(isElection || isBallot) && <Field label={L('Description', 'الوصف')} required>
+          <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
+        </Field>}
 
         <RecipientPicker
           label={t('to')}
@@ -348,6 +345,9 @@ function AssessmentComposeSheet({
                     </button>
                   )}
                 </div>
+                <Field label={L('Section Description', 'وصف القسم')} required>
+                  <Input value={sec.name} onChange={(e) => setSections((prev) => prev.map((s, i) => i === si ? { ...s, name: e.target.value } : s))} />
+                </Field>
                 <Field label={t('numberOfSelections')}>
                   <Input
                     type="number"
@@ -397,7 +397,7 @@ function AssessmentComposeSheet({
                 </div>
               </div>
             ))}
-            <Button size="sm" variant="secondary" onClick={() => setSections((prev) => [...prev, { max: 1, options: [''] }])}>
+            <Button size="sm" variant="secondary" onClick={() => setSections((prev) => [...prev, { name: '', max: 1, options: [''] }])}>
               <Plus size={14} className="me-1" />
               {t('addSection')}
             </Button>
@@ -406,7 +406,7 @@ function AssessmentComposeSheet({
           <div className="space-y-2">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-slate-700">
-                {evalType ? bl(EVAL_TYPE_LABELS[evalType], lang) : t('subject')}
+                {evalType ? bl(assessmentTypeLabel(kind ?? 'voting', evalType), lang) : t('subject')}
               </span>
               <span className="text-rose-500">*</span>
             </div>

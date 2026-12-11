@@ -55,6 +55,7 @@ function Shell() {
         <Route path="/settings/link-position" element={<LinkPosition />} />
         <Route path="/settings/delegation-show" element={<DelegationShow />} />
         <Route path="/settings/tawkeel" element={<Tawkeel />} />
+        <Route path="/settings/wallet" element={<Wallet />} />
         <Route path="/settings/post-store" element={<PostStore />} />
         <Route path="/settings/entities" element={<MyEntities />} />
         <Route path="/settings/entities/new" element={<EntityWizard />} />
@@ -76,10 +77,19 @@ export default function App() {
   // Strategy edition: fill integrity hashes for seeded credentials/tawkeels once.
   useSeedHashBackfill()
 
-  // Fire overdue-note alerts / auto-close assessments on load (idempotent).
+  // Apply deadlines during a session as well as on load and after returning to the app.
   const sweepDeadlines = useStore((s) => s.sweepDeadlines)
   useEffect(() => {
     sweepDeadlines()
+    const timer = window.setInterval(sweepDeadlines, 15_000)
+    const resume = () => { if (document.visibilityState === 'visible') sweepDeadlines() }
+    window.addEventListener('focus', sweepDeadlines)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', sweepDeadlines)
+      document.removeEventListener('visibilitychange', resume)
+    }
   }, [sweepDeadlines])
 
   // Keep the shared world in sync across devices (pull + poll + debounced push).

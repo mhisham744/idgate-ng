@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Briefcase, MapPin, Building2, Users, Plus, UserCheck, Star, Lock } from 'lucide-react'
+import { ArrowLeft, Briefcase, MapPin, Building2, Users, Plus, UserCheck, Star, Lock, Eye, Pencil, Send } from 'lucide-react'
+import { AccountSwitcher } from '@/components/AccountSwitcher'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { actorKey, relativeTime, uid } from '@/lib/identity'
@@ -21,7 +22,13 @@ import type { ActorRef, Country, Industry, Vacancy } from '@/types'
 
 const COUNTRIES: Country[] = ['Egypt', 'USA', 'France', 'Germany', 'India']
 
-export function Vacancies() {
+/** Statements embeds the same vacancy workflow, restricted to the acting organization. */
+export function VacancyLog() {
+  return <Vacancies mode="log" />
+}
+
+export function Vacancies({ mode = 'browse' }: { mode?: 'browse' | 'log' } = {}) {
+  const isLog = mode === 'log'
   const navigate = useNavigate()
   const { lang, t, isRtl } = useLang()
   const L = (en: string, ar: string) => (isRtl ? ar : en)
@@ -34,14 +41,18 @@ export function Vacancies() {
   const can = useStore((s) => s.can)
   const applyVacancy = useStore((s) => s.applyVacancy)
   const postVacancy = useStore((s) => s.postVacancy)
-  const matchVacancyCandidates = useStore((s) => s.matchVacancyCandidates)
-  const sendMessage = useStore((s) => s.sendMessage)
+  const updateVacancy = useStore((s) => s.updateVacancy)
+  const publishVacancy = useStore((s) => s.publishVacancy)
 
   const activeVirtual = active?.kind === 'virtual' ? virtual(active.virtualId) : undefined
   const canApply = active?.kind === 'normal' && can('tool.displayVacancy', 'display')
   const canPost = active?.kind === 'virtual' && can('tool.createVacancy') && !!activeVirtual
 
   const [open, setOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [viewId, setViewId] = useState<string | null>(null)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [error, setError] = useState('')
   const empty = {
     title: '',
     description: '',
@@ -65,6 +76,16 @@ export function Vacancies() {
     notificationAlert: 'yes' as 'yes' | 'no',
   }
   const [form, setForm] = useState(empty)
+  const activeKey = active ? actorKey(active) : ''
+  useEffect(() => {
+    setOpen(false)
+    setEditingId(null)
+    setViewId(null)
+    setForm(empty)
+    setError('')
+    // A draft cannot carry across an identity change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey])
   const set = <K extends keyof typeof empty>(k: K, v: (typeof empty)[K]) => setForm((f) => ({ ...f, [k]: v }))
   const toggleCountry = (field: 'prefNationalities' | 'prefResidence', c: Country) =>
     setForm((f) => ({ ...f, [field]: f[field].includes(c) ? f[field].filter((x) => x !== c) : [...f[field], c] }))
@@ -105,6 +126,7 @@ export function Vacancies() {
     has(v.mandatoryRequirements, find.mandatoryRequirements)
 
   const sorted = [...vacancies]
+    .filter((v) => !isLog || (!!activeVirtual && v.entityId === activeVirtual.entityId))
     .filter((v) => v.status !== 'draft' || (activeVirtual && v.entityId === activeVirtual.entityId))
     .filter((v) => {
       // Search Visibility: public → everyone; directory/closed → the posting entity's accounts.
@@ -115,9 +137,39 @@ export function Vacancies() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
   const isExpired = (v: Vacancy) => !!v.validUntil && new Date(`${v.validUntil}T23:59:59`).getTime() < Date.now()
+  const viewed = viewId ? sorted.find((v) => v.id === viewId) : undefined
+
+  function create() {
+    setForm(empty)
+    setEditingId(null)
+    setError('')
+    setOpen(true)
+  }
+
+  function edit(v: Vacancy) {
+    if (!canPost || v.status !== 'draft' || v.entityId !== activeVirtual?.entityId) return
+    setEditingId(v.id)
+    setForm({
+      title: v.title, description: v.description, country: v.country ?? '', city: v.city ?? '',
+      workingHours: v.workingHours ?? '', workingLocation: v.workingLocation ?? '', industry: v.industry ?? '',
+      requiredQualification: v.requiredQualification ?? '', requiredSkills: v.requiredSkills ?? '',
+      mandatoryRequirements: v.mandatoryRequirements ?? '', keyResponsibilities: v.keyResponsibilities ?? '',
+      whatWeOffer: v.whatWeOffer ?? '', prefGender: v.prefGender ?? '',
+      prefAgeFrom: v.prefAgeFrom == null ? '' : String(v.prefAgeFrom), prefAgeTo: v.prefAgeTo == null ? '' : String(v.prefAgeTo),
+      prefNationalities: [...(v.prefNationalities ?? [])], prefResidence: [...(v.prefResidence ?? [])],
+      searchVisibility: v.searchVisibility ?? 'public', validUntil: v.validUntil ?? '',
+      notificationAlert: v.notificationAlert ? 'yes' : 'no',
+    })
+    setError('')
+    setOpen(true)
+  }
+
+  function publish(id: string) {
+    if (!publishVacancy(id)) setError(L('This vacancy could not be posted. Check its required fields and your organization permissions.', 'تعذّر نشر الوظيفة. راجع الحقول المطلوبة وصلاحياتك في المؤسسة.'))
+  }
 
   function submit(doPost: boolean) {
-    if (!activeVirtual || !mandatoryOk) return
+    if (!activeVirtual || !canPost || !mandatoryOk) return
     const payload = {
       entityId: activeVirtual.entityId,
       title: form.title.trim(),
@@ -144,46 +196,49 @@ export function Vacancies() {
       notificationAlert: form.notificationAlert === 'yes',
       status: (doPost ? 'open' : 'draft') as 'open' | 'draft',
     }
-    const id = postVacancy(payload)
-    // On Save & post with the alert on, message every matching opted-in candidate.
-    if (doPost && form.notificationAlert === 'yes' && id) {
-      const temp = { ...payload, id, createdAt: '', applicants: [], postedByVirtualId: '' } as Vacancy
-      const matches = matchVacancyCandidates(temp)
-      const body = `${form.title.trim()} — ${[form.city.trim(), form.country.trim()].filter(Boolean).join(', ')}\n\n${form.description.trim()}`
-      matches.forEach((nid) =>
-        sendMessage({ to: [{ kind: 'normal', normalId: nid }], subject: `Vacancy — ${form.title.trim()}`, body }),
-      )
+    if (editingId) {
+      const { entityId: _entityId, status: _status, ...fields } = payload
+      if (!updateVacancy(editingId, fields) || (doPost && !publishVacancy(editingId))) {
+        setError(L('This draft could not be saved. It may already be posted or your permissions may have changed.', 'تعذّر حفظ المسودة. ربما نُشرت بالفعل أو تغيّرت صلاحياتك.'))
+        return
+      }
+    } else if (!postVacancy(payload)) {
+      setError(L('This vacancy could not be saved. Check your organization permissions.', 'تعذّر حفظ الوظيفة. راجع صلاحياتك في المؤسسة.'))
+      return
     }
     setForm(empty)
+    setEditingId(null)
+    setError('')
     setOpen(false)
   }
 
   return (
-    <div className="p-4 space-y-4 pb-8">
-      <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
+    <div className={isLog ? 'min-w-0 space-y-4' : 'min-w-0 p-4 space-y-4 pb-8'}>
+      {!isLog && <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
         <ArrowLeft size={16} className={isRtl ? 'rotate-180 me-1.5' : 'me-1.5'} />
         {t('back')}
-      </Button>
+      </Button>}
 
       <div className="space-y-1">
-        <h1 className="text-xl font-bold text-slate-800">{t('vacancies')}</h1>
+        {isLog ? <h2 className="text-xl font-bold text-slate-800">{L('Vacancy Log', 'سجل الوظائف')}</h2> : <h1 className="text-xl font-bold text-slate-800">{t('vacancies')}</h1>}
         <p className="text-sm text-slate-500">
-          {L(
+          {isLog ? L('Saved and posted vacancies for your active organization.', 'الوظائف المحفوظة والمنشورة لمؤسستك النشطة.') : L(
             'Positions published by legal entities. Persons can search and apply; entities can post through an authorized virtual account.',
             'وظائف تنشرها الجهات الاعتبارية. يمكن للأفراد البحث والتقديم، وللجهات النشر عبر حساب افتراضي مخوّل.',
           )}
         </p>
       </div>
+      {error && !open && <p role="alert" className="text-sm text-rose-600">{error}</p>}
 
       {canPost && (
-        <Button full onClick={() => setOpen(true)}>
+        <Button full onClick={create}>
           <Plus size={16} className="me-1.5" />
           {t('createVacancy')}
         </Button>
       )}
 
       {/* Find Vacancy — search/filter the visible list by Job Details criteria. */}
-      <Card className="p-3">
+      {(!isLog || activeVirtual) && <Card className="p-3">
         <button
           type="button"
           onClick={() => setFindOpen((v) => !v)}
@@ -220,9 +275,14 @@ export function Vacancies() {
             <Button size="sm" variant="subtle" full onClick={() => setFind(emptyFind)}>{t('clear')}</Button>
           </div>
         )}
-      </Card>
+      </Card>}
 
-      {sorted.length === 0 ? (
+      {isLog && !activeVirtual ? (
+        <Card className="p-6 text-center space-y-4">
+          <p className="text-sm text-slate-500">{L('Switch to an organization identity to view its saved and posted vacancies.', 'انتقل إلى هوية مؤسسية لعرض وظائفها المحفوظة والمنشورة.')}</p>
+          <Button variant="secondary" onClick={() => setSwitcherOpen(true)}>{L('Switch identity', 'تبديل الهوية')}</Button>
+        </Card>
+      ) : sorted.length === 0 ? (
         <EmptyState icon={<Briefcase size={28} />} title={t('empty')} subtitle={t('vacancies')} />
       ) : (
         <div className="space-y-3">
@@ -233,7 +293,7 @@ export function Vacancies() {
               <Card key={v.id} className="p-4 space-y-3">
                 <div className="space-y-1">
                   <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-base font-bold text-slate-800">{v.title}</h2>
+                    <h2 className="min-w-0 break-words text-base font-bold text-slate-800">{v.title}</h2>
                     <span className="shrink-0 text-xs text-slate-400">{relativeTime(v.createdAt, lang)}</span>
                   </div>
                   {ent && (
@@ -263,6 +323,15 @@ export function Vacancies() {
                   <Badge tone="slate"><Lock size={10} /> {isExpired(v) ? t('expired') : t('closed')}</Badge>
                 )}
                 {v.status === 'draft' && <Badge tone="amber">{t('draft')}</Badge>}
+                {v.status !== 'draft' && v.status !== 'closed' && !isExpired(v) && <Badge tone="green">{L('Posted', 'منشورة')}</Badge>}
+
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setViewId(v.id)}><Eye size={14} />{t('display')}</Button>
+                  {canPost && activeVirtual?.entityId === v.entityId && v.status === 'draft' && <>
+                    <Button size="sm" variant="secondary" onClick={() => edit(v)}><Pencil size={14} />{L('Edit', 'تعديل')}</Button>
+                    <Button size="sm" onClick={() => publish(v.id)}><Send size={14} />{L('Post', 'نشر')}</Button>
+                  </>}
+                </div>
 
                 {canApply && v.status !== 'closed' && v.status !== 'draft' && !isExpired(v) && (
                   <Button
@@ -276,7 +345,7 @@ export function Vacancies() {
                   </Button>
                 )}
 
-                {active?.kind === 'virtual' && activeVirtual?.entityId === v.entityId && can('tool.talentAcquisition') && (
+                {v.status !== 'draft' && active?.kind === 'virtual' && activeVirtual?.entityId === v.entityId && can('tool.talentAcquisition') && (
                   <ManageVacancy v={v} />
                 )}
               </Card>
@@ -288,7 +357,7 @@ export function Vacancies() {
       <Sheet
         open={open}
         onClose={() => setOpen(false)}
-        title={t('createVacancy')}
+        title={editingId ? L('Edit vacancy', 'تعديل الوظيفة') : t('createVacancy')}
         footer={
           <div className="flex gap-2">
             <Button variant="secondary" full disabled={!mandatoryOk} onClick={() => submit(false)}>
@@ -301,6 +370,7 @@ export function Vacancies() {
         }
       >
         <div className="space-y-4">
+          {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t('jobDetails')}</div>
           <Field label={L('Organization', 'المؤسسة')}>
             <Input value={entity(activeVirtual?.entityId ?? '')?.commercialName ?? ''} disabled />
@@ -415,6 +485,54 @@ export function Vacancies() {
           </Field>
         </div>
       </Sheet>
+      <Sheet open={!!viewed} onClose={() => setViewId(null)} title={viewed?.title}>
+        {viewed && <VacancyDetails vacancy={viewed} />}
+      </Sheet>
+      <AccountSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
+    </div>
+  )
+}
+
+function VacancyDetails({ vacancy: v }: { vacancy: Vacancy }) {
+  const { t, lang, isRtl } = useLang()
+  const L = (en: string, ar: string) => isRtl ? ar : en
+  const entity = useStore((s) => s.entity)
+  const status = v.status === 'draft' ? t('draft') : v.status === 'closed' ? t('closed') : L('Posted', 'منشورة')
+  const rows: [string, string | undefined][] = [
+    [L('Organization', 'المؤسسة'), entity(v.entityId)?.commercialName],
+    [t('status'), status],
+    [L('Country', 'الدولة'), v.country],
+    [L('City', 'المدينة'), v.city],
+    [L('Location', 'الموقع'), v.location],
+    [L('Working hours', 'ساعات العمل'), v.workingHours === 'full-time' ? L('Full-time', 'دوام كامل') : v.workingHours === 'part-time' ? L('Part-time', 'دوام جزئي') : undefined],
+    [L('Working location', 'مكان العمل'), v.workingLocation === 'on-site' ? L('On-site', 'في الموقع') : v.workingLocation === 'remote' ? L('Remote', 'عن بُعد') : undefined],
+    [L('Industry', 'المجال'), v.industry ? bl(INDUSTRY_LABELS[v.industry], lang) : undefined],
+    [L('Required qualification', 'المؤهل المطلوب'), v.requiredQualification],
+    [L('Required skills', 'المهارات المطلوبة'), v.requiredSkills],
+    [L('Mandatory requirements', 'متطلبات إلزامية'), v.mandatoryRequirements],
+    [L('Key responsibilities', 'المسؤوليات الرئيسية'), v.keyResponsibilities],
+    [L('What we offer', 'ما نقدمه'), v.whatWeOffer],
+    [L('Preferred gender', 'النوع المفضل'), v.prefGender === 'Male' ? L('Male', 'ذكر') : v.prefGender === 'Female' ? L('Female', 'أنثى') : undefined],
+    [L('Age from', 'العمر من'), v.prefAgeFrom == null ? undefined : String(v.prefAgeFrom)],
+    [L('Age to', 'العمر إلى'), v.prefAgeTo == null ? undefined : String(v.prefAgeTo)],
+    [L('Preferred nationalities', 'الجنسيات المفضلة'), v.prefNationalities?.join(', ')],
+    [L('Preferred residence', 'الإقامة المفضلة'), v.prefResidence?.join(', ')],
+    [L('Search visibility', 'ظهور البحث'), v.searchVisibility === 'directory' ? L('Directory', 'الدليل') : v.searchVisibility === 'closed' ? t('closed') : L('Public', 'عام')],
+    [L('Validity (open until)', 'الصلاحية (مفتوح حتى)'), v.validUntil],
+    [L('Notification alert', 'تنبيه إشعاري'), v.notificationAlert ? t('yes') : t('no')],
+    [t('applicants'), String(v.applicants.length)],
+  ]
+  return (
+    <div className="space-y-5">
+      <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{v.description}</p>
+      <dl className="space-y-3">
+        {rows.filter(([, value]) => !!value).map(([label, value]) => (
+          <div key={label} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-3 border-b border-slate-100 pb-3">
+            <dt className="text-xs text-slate-500">{label}</dt>
+            <dd className="min-w-0 whitespace-pre-wrap break-words text-sm text-slate-800">{value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   )
 }
@@ -489,7 +607,7 @@ function ManageVacancy({ v }: { v: Vacancy }) {
 
   return (
     <div className="space-y-2 rounded-2xl border border-slate-100 bg-slate-50/60 p-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t('applicants')} · {v.applicants.length}</span>
         {v.status !== 'closed' && (
           <button type="button" onClick={() => closeVacancy(v.id)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-rose-600">
@@ -503,8 +621,8 @@ function ManageVacancy({ v }: { v: Vacancy }) {
         const isShortlisted = v.shortlisted?.includes(nid)
         const isHired = hiredIds.has(nid)
         return (
-          <div key={nid} className="flex items-center gap-2 rounded-xl bg-white px-3 py-2">
-            <div className="min-w-0 flex-1">
+          <div key={nid} className="flex flex-wrap items-center gap-2 rounded-xl bg-white px-3 py-2 sm:flex-nowrap">
+            <div className="min-w-0 basis-full sm:flex-1">
               <div className="truncate text-sm font-medium text-slate-800">{n?.fullName ?? nid}</div>
               {isShortlisted && !isHired && <span className="text-[10px] font-semibold uppercase text-amber-600">{t('shortlisted')}</span>}
             </div>
