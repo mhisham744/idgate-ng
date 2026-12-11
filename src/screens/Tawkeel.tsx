@@ -182,7 +182,7 @@ function TawkeelCard({
         <Button variant="subtle" size="sm" onClick={onAudit}>{t('auditTrail')}</Button>
         {onShow && (
           <Button variant="secondary" size="sm" onClick={onShow}>
-            <Send size={13} className="me-1" /> {L('Delegation Show', 'عرض التفويض')}
+            <Send size={13} className="me-1" /> {L('Delegation Share', 'مشاركة التفويض')}
           </Button>
         )}
         {onRevoke && (
@@ -403,7 +403,7 @@ function ShowTawkeelSheet({ tk, onClose }: { tk: TawkeelT | null; onClose: () =>
       sendSystemMessage(
         me,
         refs,
-        L('Delegation Show', 'عرض تفويض'),
+        L('Delegation Share', 'مشاركة التفويض'),
         [
           L('A delegation granted to me has been shown to you.', 'تم عرض تفويض مُمنوح لي عليك.'),
           `${L('Subject', 'الموضوع')}: ${tk.subject}`,
@@ -420,7 +420,7 @@ function ShowTawkeelSheet({ tk, onClose }: { tk: TawkeelT | null; onClose: () =>
     <Sheet
       open={!!tk}
       onClose={close}
-      title={L('Delegation Show', 'عرض التفويض')}
+      title={L('Delegation Share', 'مشاركة التفويض')}
       footer={<Button full onClick={submit} disabled={refs.length === 0 || busy}><Send size={15} className="me-1.5" /> {t('send')}</Button>}
     >
       <div className="space-y-3">

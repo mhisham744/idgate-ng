@@ -41,6 +41,8 @@ import { actorKey, colorFor, mergedPermission, uid } from '@/lib/identity'
 import { TRANSACTIONS, makeInternalCode, nextInternalSeq, upgradeInternalCode } from '@/data/reference'
 import { useI18n } from '@/i18n'
 import { hasCompleteAssessment, isAssessmentNote, isAssessmentPastDeadline, isNoteClosed, isNotResponded, notificationDeadline, notificationPermission } from '@/lib/notifications'
+import { vacancyVisible } from '@/lib/recruitment'
+import { candidateMatchesVacancy, editableVacancyFields, validDirectoryAlerts, vacancyAlertBody, vacancyAlertsEnabled, vacancyAuthorIsActive, vacancyFieldsValid, vacancyMessageAddress } from '@/lib/vacancyAuthoring'
 
 // Bilingual string for store-originated no-reply system messages.
 const L2 = (en: string, ar: string) => (useI18n.getState().lang === 'ar' ? ar : en)
@@ -1656,104 +1658,80 @@ export const useStore = create<State>()(
 
       // ── vacancies ──────────────────────────────────────────────────────────────
       postVacancy: (v) => {
-        const { active } = get()
-        if (!active || active.kind !== 'virtual' || !get().can('tool.createVacancy')) return ''
+        const { active, normalId } = get()
+        if (!active || active.kind !== 'virtual' || !normalId || !vacancyAuthorIsActive(get(), active.virtualId) || !get().can('tool.createVacancy')) return ''
         const creator = get().virtual(active.virtualId)
-        if (!creator || creator.entityId !== v.entityId) return ''
+        const posting = v.status !== 'draft'
+        if (!creator || creator.entityId !== v.entityId || !vacancyFieldsValid(v, posting)) return ''
         const id = uid('vac')
         const vac: Vacancy = {
-          ...v,
-          id,
-          postedByVirtualId: active.virtualId,
-          createdAt: new Date().toISOString(),
-          applicants: [],
-          status: 'draft',
-          shortlisted: [],
-          hires: [],
+          ...editableVacancyFields(v),
+          title: v.title.trim(), description: v.description.trim(),
+          entityId: creator.entityId, positionName: creator.positionName,
+          id, postedByVirtualId: active.virtualId,
+          messageAddress: vacancyMessageAddress(get(), active.virtualId),
+          directoryAlerts: validDirectoryAlerts(get(), active.virtualId, v.directoryAlerts),
+          createdAt: new Date().toISOString(), applicants: [], status: 'draft', shortlisted: [], hires: [],
         }
-        set((s) => ({ vacancies: [vac, ...s.vacancies] }))
-        if (v.status !== 'draft') get().publishVacancy(id)
+        set(s => ({ vacancies: [vac, ...s.vacancies] }))
+        if (posting) get().publishVacancy(id)
         return id
       },
       updateVacancy: (id, patch) => {
-        const { active } = get()
-        if (!active || active.kind !== 'virtual' || !get().can('tool.createVacancy')) return false
-        const current = get().vacancies.find((v) => v.id === id)
+        const { active, normalId } = get()
+        if (!active || active.kind !== 'virtual' || !normalId || !vacancyAuthorIsActive(get(), active.virtualId) || !get().can('tool.createVacancy')) return false
+        const current = get().vacancies.find(v => v.id === id)
         const acting = get().virtual(active.virtualId)
         if (!current || current.status !== 'draft' || current.entityId !== acting?.entityId) return false
-        // Lifecycle, ownership and applicant fields are never editable through a draft form.
-        const { id: _id, createdAt: _created, applicants: _applicants, postedByVirtualId: _author, entityId: _entity, status: _status, shortlisted: _shortlisted, hires: _hires, ...fields } = patch as Partial<Vacancy>
-        set((s) => ({ vacancies: s.vacancies.map((v) => v.id === id ? { ...v, ...fields } : v) }))
+        const next = { ...current, ...editableVacancyFields(patch) }
+        if (!vacancyFieldsValid(next)) return false
+        next.directoryAlerts = validDirectoryAlerts(get(), current.postedByVirtualId, next.directoryAlerts)
+        set(s => ({ vacancies: s.vacancies.map(v => v.id === id ? next : v) }))
         return true
       },
       publishVacancy: (id) => {
-        const { active } = get()
-        if (!active || active.kind !== 'virtual' || !get().can('tool.createVacancy')) return false
-        const current = get().vacancies.find((v) => v.id === id)
+        const { active, normalId } = get()
+        if (!active || active.kind !== 'virtual' || !normalId || !vacancyAuthorIsActive(get(), active.virtualId) || !get().can('tool.createVacancy')) return false
+        const current = get().vacancies.find(v => v.id === id)
         const acting = get().virtual(active.virtualId)
-        if (!current || current.status !== 'draft' || current.entityId !== acting?.entityId) return false
-        if (!current.title.trim() || !current.description.trim() || !current.country?.trim() || !current.city?.trim() || !current.workingHours || !current.workingLocation || !current.validUntil) return false
-        // Commit the transition before sending alerts so a second click cannot duplicate them.
-        const published: Vacancy = { ...current, status: 'open' }
-        set((s) => ({ vacancies: s.vacancies.map((v) => v.id === id ? published : v) }))
-        if (published.notificationAlert) {
-          const body = `${published.title} — ${[published.city, published.country].filter(Boolean).join(', ')}\n\n${published.description}`
-          get().matchVacancyCandidates(published).forEach((normalId) => get().sendMessage({
-            to: [{ kind: 'normal', normalId }],
-            subject: `Vacancy — ${published.title}`,
-            body,
-          }))
+        if (!current || current.status !== 'draft' || current.entityId !== acting?.entityId || !vacancyFieldsValid(current, true)) return false
+        const published: Vacancy = {
+          ...current, status: 'open',
+          messageAddress: current.messageAddress || vacancyMessageAddress(get(), current.postedByVirtualId),
+          directoryAlerts: validDirectoryAlerts(get(), current.postedByVirtualId, current.directoryAlerts),
         }
+        // Commit first: another publish attempt cannot duplicate candidate alerts.
+        set(s => ({ vacancies: s.vacancies.map(v => v.id === id ? published : v) }))
+        const recipients = new Map<string, ActorRef>()
+        if (published.notificationAlert) {
+          get().matchVacancyCandidates(published).forEach(normalId => recipients.set('n:' + normalId, { kind: 'normal', normalId }))
+        }
+        for (const ref of published.directoryAlerts ?? []) {
+          if (vacancyAlertsEnabled(get(), ref)) recipients.set(actorKey(ref), ref)
+        }
+        const from: ActorRef = { kind: 'virtual', virtualId: published.postedByVirtualId }
+        recipients.delete(actorKey(from))
+        const body = vacancyAlertBody(published, get().entity(published.entityId)?.commercialName ?? '', useI18n.getState().lang)
+        for (const recipient of recipients.values()) get().sendMessage({
+          to: [recipient], as: from, subject: L2('Vacancy — ', 'وظيفة — ') + published.title, body,
+        })
         return true
       },
-      matchVacancyCandidates: (v) => {
-        const { normals } = get()
-        const ageOf = (dob?: string): number | null => {
-          if (!dob) return null
-          const d = new Date(dob)
-          if (Number.isNaN(d.getTime())) return null
-          const now = new Date()
-          let a = now.getFullYear() - d.getFullYear()
-          const m = now.getMonth() - d.getMonth()
-          if (m < 0 || (m === 0 && now.getDate() < d.getDate())) a--
-          return a
-        }
-        return normals
-          .filter((n) => n.vacancyNotification)
-          .filter((n) => {
-            if (v.prefGender && n.gender !== v.prefGender) return false
-            const age = ageOf(n.dateOfBirth)
-            if (v.prefAgeFrom != null && (age == null || age < v.prefAgeFrom)) return false
-            if (v.prefAgeTo != null && (age == null || age > v.prefAgeTo)) return false
-            if (v.prefNationalities && v.prefNationalities.length && !(n.nationalities ?? []).some((c) => v.prefNationalities!.includes(c))) return false
-            if (v.prefResidence && v.prefResidence.length && !v.prefResidence.includes(n.residenceCountry)) return false
-            return true
-          })
-          .map((n) => n.id)
-      },
+      matchVacancyCandidates: (v) => get().normals.filter(n => candidateMatchesVacancy(n, v)).map(n => n.id),
       applyVacancy: (vacancyId) => {
-        const { normalId, vacancies, virtual } = get()
-        if (!normalId) return
-        const vac = vacancies.find((v) => v.id === vacancyId)
-        set((s) => ({
-          vacancies: s.vacancies.map((v) =>
-            v.id === vacancyId && !v.applicants.includes(normalId)
-              ? { ...v, applicants: [...v.applicants, normalId] }
-              : v,
-          ),
-        }))
-        // Notify the vacancy creator that this candidate wants to apply.
-        if (vac && !vac.applicants.includes(normalId)) {
-          const creator = virtual(vac.postedByVirtualId)
-          if (creator) {
-            get().sendMessage({
-              to: [{ kind: 'virtual', virtualId: vac.postedByVirtualId }],
-              subject: `Apply — ${vac.title}`,
-              body: `A candidate applied for "${vac.title}".`,
-              as: { kind: 'normal', normalId },
-            })
-          }
-        }
+        const { normalId, active } = get()
+        if (!normalId || active?.kind !== 'normal' || active.normalId !== normalId || !get().can('tool.displayVacancy', 'display')) return
+        const vac = get().vacancies.find(v => v.id === vacancyId)
+        if (!vac || vac.applicants.includes(normalId) || !vacancyVisible(vac, get())) return
+        const creator = get().virtual(vac.postedByVirtualId)
+        if (!creator) return
+        set(s => ({ vacancies: s.vacancies.map(v => v.id === vacancyId ? { ...v, applicants: [...v.applicants, normalId] } : v) }))
+        get().sendMessage({
+          to: [{ kind: 'virtual', virtualId: vac.postedByVirtualId }],
+          subject: L2('Apply — ', 'تقديم — ') + vac.title,
+          body: L2('A candidate applied for "', 'تقدم مرشح لوظيفة «') + vac.title + L2('".', '».') ,
+          as: { kind: 'normal', normalId },
+        })
       },
 
       // ── contact / link ───────────────────────────────────────────────────────

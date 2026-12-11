@@ -204,7 +204,7 @@ export function Settings() {
         />
         <Row
           leading={<ShieldCheck size={20} className="text-gate-600" />}
-          title={L('Delegation Show', 'عرض التفويض')}
+          title={L('Delegation Share', 'مشاركة التفويض')}
           trailing={Chevron}
           onClick={() => nav('/settings/delegation-show')}
         />

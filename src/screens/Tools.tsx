@@ -42,6 +42,7 @@ const TOOL_ICONS: Partial<Record<TransactionKey, typeof Info>> = {
   'tool.videos': Video, 'tool.calculator': Calculator, 'tool.converter': ArrowLeftRight,
 }
 const WORKFLOW_TOOLS: TransactionKey[] = ['tool.createVacancy', 'tool.displayVacancy', 'tool.talentAcquisition']
+const HIDDEN_TOOLS: TransactionKey[] = ['tool.complaint', 'tool.meeting', 'tool.conference', 'tool.location', 'tool.camera', 'tool.videos', 'tool.calculator', 'tool.converter']
 
 export function Tools() {
   const { lang, t, isRtl } = useLang()
@@ -69,14 +70,15 @@ export function Tools() {
   const toolTx = TRANSACTIONS.filter((tx) => tx.area === 'tools')
   // Credential/trust tools get their own section; keep them out of the generic list.
   const CRED_KEYS: TransactionKey[] = ['tool.wallet', 'tool.verifyCredential', 'tool.issueCredential', 'tool.requestToPay']
-  const genericToolTx = toolTx.filter((tx) => !CRED_KEYS.includes(tx.key))
+  const genericToolTx = toolTx.filter((tx) => !CRED_KEYS.includes(tx.key) && !HIDDEN_TOOLS.includes(tx.key))
   const canIssue = !!active && can('tool.issueCredential') && isVerifiedIssuer(active)
 
   // Recipients + groups are scoped to the acting account's Directory.
   const { options: recipientOptions, pickerGroups, expandGroup } = useRecipientSources()
 
   function openTool(key: TransactionKey) {
-    if (key === 'tool.createVacancy' || key === 'tool.displayVacancy') return navigate('/tools/vacancies')
+    if (key === 'tool.createVacancy') return navigate('/tools/vacancies/create')
+    if (key === 'tool.displayVacancy') return navigate('/tools/vacancies/find')
     if (key === 'tool.talentAcquisition') return navigate('/tools/talent')
     if (INTERACTIVE_TOOLS.includes(key)) setAssessKey(key)
     else setDemoKey(key)

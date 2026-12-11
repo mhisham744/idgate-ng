@@ -145,7 +145,7 @@ export function DelegationShow() {
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <ShieldCheck size={18} className="text-gate-600" />
-          <h1 className="text-xl font-bold text-slate-800">{L('Delegation Show', 'عرض التفويض')}</h1>
+          <h1 className="text-xl font-bold text-slate-800">{L('Delegation Share', 'مشاركة التفويض')}</h1>
         </div>
         <p className="text-sm text-slate-500">
           {L('Send delegations from your directory as signed digital tawkeels. Each selected delegation has its own validity.', 'أرسل تفويضات من دليلك كتوكيلات رقمية موقّعة. لكل تفويض محدد صلاحيته الخاصة.')}

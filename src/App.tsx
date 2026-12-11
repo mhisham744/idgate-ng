@@ -13,6 +13,7 @@ import { Notifications } from '@/screens/Notifications'
 import { Tools } from '@/screens/Tools'
 import { IDGateCode } from '@/screens/IDGateCode'
 import { Vacancies } from '@/screens/Vacancies'
+import { FindVacancy } from '@/screens/FindVacancy'
 import { TalentAcquisition } from '@/screens/TalentAcquisition'
 import { GroupsScreen } from '@/screens/Groups'
 import { Settings } from '@/screens/Settings'
@@ -41,7 +42,9 @@ function Shell() {
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/tools" element={<Tools />} />
         <Route path="/tools/idgate" element={<IDGateCode />} />
-        <Route path="/tools/vacancies" element={<Vacancies />} />
+        <Route path="/tools/vacancies" element={<Navigate to="/tools/vacancies/find" replace />} />
+        <Route path="/tools/vacancies/create" element={<Vacancies mode="create" />} />
+        <Route path="/tools/vacancies/find" element={<FindVacancy />} />
         <Route path="/tools/talent" element={<TalentAcquisition />} />
         <Route path="/tools/wallet" element={<Wallet />} />
         <Route path="/tools/verify" element={<VerifyCredential />} />

@@ -135,7 +135,7 @@ button:focus-visible, a:focus-visible, [role='button']:focus-visible { outline: 
 .ui-dialog-backdrop { position: absolute; inset: 0; background: var(--overlay-scrim); }
 .ui-dialog-panel { position: relative; display: flex; flex-direction: column; min-width: 0; width: 100%; max-width: 680px; max-height: calc(var(--dialog-height, 100dvh) - 48px); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px #07142130; outline: none; }
 .ui-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
-.ui-dialog-heading h2 { font-size: 18px; font-weight: 700; letter-spacing: -.03em; }
+.ui-dialog-heading h2 { min-width: 0; overflow-wrap: anywhere; font-size: 18px; font-weight: 700; letter-spacing: -.03em; }
 .ui-dialog-close { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-inline-start: auto; border-radius: 7px; background: rgb(var(--c-slate-50)); color: var(--muted); flex-shrink: 0; }
 .ui-dialog-body { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px; overflow-wrap: anywhere; }
 .ui-dialog-footer { padding: 15px 20px; border-top: 1px solid var(--line); flex-shrink: 0; }

@@ -77,7 +77,7 @@ export function Home() {
           { to: '/tools/wallet', icon: WalletCards, label: L('Wallet', 'المحفظة'), badge: 0 },
           { to: '/settings/entities', icon: Building2, label: L('Organizations', 'المؤسسات'), badge: 0 },
           { to: '/directory', icon: Users, label: L('Directory', 'الدليل'), badge: approvalCount },
-          { to: '/tools/vacancies', icon: Briefcase, label: L('Jobs', 'الفرص'), name: L('Opportunities', 'الفرص'), badge: 0 },
+          { to: '/tools/vacancies/find', icon: Briefcase, label: L('Jobs', 'الفرص'), name: L('Opportunities', 'الفرص'), badge: 0 },
         ].map(({ to, icon: Icon, label, name, badge }: { to: string; icon: typeof Users; label: string; name?: string; badge: number }) => (
           <Link key={to} to={to} title={name ?? label} aria-label={badge ? `${name ?? label}, ${badge} ${L('connection requests', 'طلبات تواصل')}` : name ?? label}>
             <span className="cw-shortcut-icon"><Icon size={20} />{badge > 0 && <b>{badge > 99 ? '99+' : badge}</b>}</span>

@@ -732,16 +732,25 @@ export interface Vacancy {
   mandatoryRequirements?: string
   keyResponsibilities?: string
   whatWeOffer?: string
+  /** Creator's virtual message address, captured when this vacancy is created. */
+  messageAddress?: string
   // ── Preferred Criteria (demo subset used for matching) ──────────────────────
   prefGender?: 'Male' | 'Female'
   prefAgeFrom?: number
   prefAgeTo?: number
   prefNationalities?: Country[]
   prefResidence?: Country[]
+  prefMotherTongue?: Language
+  prefLanguage1?: Language
+  prefLanguage1Level?: 'Basic' | 'Average' | 'Fluent'
+  prefLanguage2?: Language
+  prefLanguage2Level?: 'Basic' | 'Average' | 'Fluent'
   // ── Visibility / validity / alerts ──────────────────────────────────────────
   searchVisibility?: 'public' | 'directory' | 'closed'
   validUntil?: string
   notificationAlert?: boolean
+  /** Individually selected Directory accounts to alert when the vacancy is published. */
+  directoryAlerts?: ActorRef[]
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

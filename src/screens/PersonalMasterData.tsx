@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
 import { personalAddress, formatDate } from '@/lib/identity'
+import { RECRUITMENT_LANGUAGES } from '@/lib/recruitment'
 import { VerificationBadge, levelOf } from '@/components/VerificationBadge'
 import {
   Avatar,
@@ -22,7 +23,7 @@ import { ChevronLeft, Pencil, X, User, Phone, GraduationCap, Briefcase, ShieldCh
 
 type Fluency = 'Basic' | 'Average' | 'Fluent'
 const COUNTRIES: Country[] = ['Egypt', 'USA', 'France', 'Germany', 'India']
-const LANGUAGES: Language[] = ['Arabic', 'English', 'French']
+const LANGUAGES = RECRUITMENT_LANGUAGES
 const FLUENCY: Fluency[] = ['Basic', 'Average', 'Fluent']
 
 type Form = {

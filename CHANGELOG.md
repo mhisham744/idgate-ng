@@ -15,6 +15,17 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.6.0 — 2026-12-11
+Concept Notes 10/17–12/17: vacancy creation, vacancy search and talent acquisition.
+
+- Create Vacancy, Find Vacancy and Statements → Vacancy Log have separate screens and workflows. Draft editing, publishing, applications, shortlisting, hiring and employment credentials remain available.
+- Vacancy creation includes the creator's read-only message address, multiple nationalities, one residence country, mother tongue and two additional languages. Language and country selectors use actual names.
+- Optional Directory alerts and matching-candidate alerts respect vacancy-notification preferences. Publication sends a separate complete Job Details message to each eligible account, with duplicate recipients removed; Save sends nothing.
+- Find Vacancy has all requested Job Details and Preferred Criteria filters, applied explicitly with Run. Visibility and expiry are checked before matching; details open by tap, double-click or keyboard.
+- Talent Acquisition adds multiple languages, contact identifiers, education, certifications, target jobs and virtual roles/employers. Search and read-only profiles respect section privacy and role display settings.
+- Tools and Settings are adjacent in navigation. Tools replaces All Tools; the eight requested tools are hidden; Delegation Share replaces Delegation Show.
+- Fixed mobile selector interactions and long dialog-title wrapping. Added Chromium/WebKit coverage for recruitment lifecycles, privacy, alerts, responsive layouts and compiled-release journeys.
+
 ## v1.5.0 — 2026-12-11
 Concept Notes 7/17–9/17: Tools, Statements, Pending/Duties and navigation.
 

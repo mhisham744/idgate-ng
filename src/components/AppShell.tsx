@@ -18,14 +18,15 @@ const TABS = [
   { to: '/home', en: 'Overview', ar: 'نظرة عامة', icon: Home, key: 'home' },
   { to: '/messages', en: 'Messages', ar: 'الرسائل', icon: MessageSquare, key: 'messages' },
   { to: '/notifications', en: 'Statements', ar: 'الإفادات', icon: Bell, key: 'notification' },
-  { to: '/tools', en: 'All tools', ar: 'الأدوات', icon: Wrench, key: 'tools' },
+  { to: '/tools', en: 'Tools', ar: 'الأدوات', icon: Wrench, key: 'tools' },
   { to: '/settings', en: 'Settings', ar: 'الإعدادات', icon: Settings, key: 'settings' },
 ] as const
 const MORE = [
   { to: '/tools/wallet', en: 'Identity wallet', ar: 'محفظة الهوية', icon: WalletCards },
   { to: '/settings/entities', en: 'Organizations', ar: 'الجهات', icon: Building2 },
   { to: '/directory', en: 'Directory', ar: 'الدليل', icon: UsersRound },
-  { to: '/tools/vacancies', en: 'Opportunities', ar: 'الفرص الوظيفية', icon: BriefcaseBusiness },
+  { to: '/tools/vacancies/create', en: 'Create Vacancy', ar: 'إنشاء وظيفة', icon: BriefcaseBusiness },
+  { to: '/tools/vacancies/find', en: 'Find Vacancy', ar: 'البحث عن وظيفة', icon: BriefcaseBusiness },
   { to: '/tools/talent', en: 'Talent search', ar: 'البحث عن المواهب', icon: Search },
 ] as const
 const DESTINATIONS = [...TABS, ...MORE]
@@ -39,7 +40,7 @@ const DETAIL_PAGES = [
   { to: '/settings/personal', en: 'Personal account', ar: 'الحساب الشخصي' },
   { to: '/settings/communication-areas', en: 'Communication areas', ar: 'مناطق التواصل' },
   { to: '/settings/link-position', en: 'Link request', ar: 'طلب ربط' },
-  { to: '/settings/delegation-show', en: 'Delegations', ar: 'التفويضات' },
+  { to: '/settings/delegation-show', en: 'Delegation Share', ar: 'مشاركة التفويض' },
   { to: '/settings/tawkeel', en: 'Power of attorney', ar: 'التوكيلات' },
   { to: '/settings/entities/new', en: 'Create organization', ar: 'إنشاء جهة' },
   { to: '/settings/about', en: 'About IDGate', ar: 'عن IDGate' },
@@ -148,10 +149,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="classic-sidebar-scroll thin-scroll">
           <div className="classic-account-top">{account}</div>
           <p className="classic-nav-caption">{L('Workspace', 'مساحة العمل')}</p>
-          <nav aria-label={L('Main navigation', 'التنقل الرئيسي')}>{TABS.slice(0, 4).map(navLink)}</nav>
+          <nav aria-label={L('Main navigation', 'التنقل الرئيسي')}>{TABS.map(navLink)}</nav>
         </div>
         <div className="classic-sidebar-bottom">
-          {navLink(TABS[4])}
           <div className="classic-sidebar-footer"><span>{L('Demo workspace', 'مساحة عمل تجريبية')}</span><ThemeToggle /><LangToggle /></div>
         </div>
       </aside>

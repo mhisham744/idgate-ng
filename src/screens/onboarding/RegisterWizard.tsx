@@ -23,7 +23,7 @@ import { CaptureField, DemoHint, OtpBoxes, Stepper, Working } from './parts'
 
 type Fluency = 'Basic' | 'Average' | 'Fluent'
 const COUNTRIES: Country[] = ['Egypt', 'USA', 'France', 'Germany', 'India']
-const LANGUAGES: Language[] = ['Arabic', 'English', 'French']
+const LANGUAGES: Language[] = ['Arabic', 'English', 'French', 'German', 'Hindi']
 const FLUENCY: Fluency[] = ['Basic', 'Average', 'Fluent']
 const randomOtp = () => String(Math.floor(100000 + Math.random() * 900000))
 /** Whole years between a 'YYYY-MM-DD' birth date and today (parsed as local parts). */
