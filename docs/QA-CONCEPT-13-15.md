@@ -1,8 +1,8 @@
 # Classic IDGate — Authorization and delegation testing
 
-Planned release: **v1.7.0** · December 12, 2026 · Concept Notes **13/17–15/17**. Studio remains separate.
+Release: **v1.7.0** · December 12, 2026 · Concept Notes **13/17–15/17**. Studio remains separate.
 
-**Start shared-data testing only after deployment and restoration of the reviewed workspace are confirmed.** This document records feature verification; it does not confirm deployment or data recovery.
+**Published at https://idgate-ng.vercel.app/. Start shared-data testing after restoration of the reviewed workspace.** The new database responds successfully but remains empty; inaccessible Upstash records have not been recovered automatically.
 
 ## Preserve and restore the existing workspace
 
@@ -76,7 +76,17 @@ Recognized historical informational shares move to the separate log without dele
 
 ## Automated evidence and remaining acceptance
 
-The following component/regression results were recorded before final integrated release verification. Counts describe distinct cases per listed suite, not repeated runs. Final deployment and integrated test results must be recorded by the release owner.
+Final release verification, application commit `3ee3ec2`:
+
+- **150 browser cases verified** across Chromium and WebKit, including all 34 synchronization/recovery cases. The final full run plus focused reruns cover every case. Interrupted navigation timeouts and an ambiguous test locator were investigated; the locator was corrected and affected cases passed on rerun.
+- **10 isolated PostgreSQL/API tests**, **30 previous-release UI checks**, and both browser Excel export checks passed. Application/server TypeScript, production build and whitespace checks passed.
+- Compiled recruitment journeys passed in both engines at desktop and 320px widths. The hosted release passed four compiled smoke journeys covering sign-in, navigation, phone overflow and real Excel downloads. The hosted harness now foregrounds its page and allows 15 seconds for sign-in/redirect completion.
+- Hosted API checks: new-protocol GET **200**, unchanged revision **304** with no body, legacy GET **428** before database access. The replacement database is revision **0**, without restored records. No live test fixtures were written.
+- Promoted deployment: `dpl_HL6qS58WTzdXLLQuWpebDrqbPpk8`. Its five-minute runtime error scan returned no error records. Logs are limited by the existing Vercel Hobby retention window.
+
+Local evidence: `/tmp/idgate-final-qa.log`, `/tmp/idgate-sync-protocol-final.log`, `/tmp/idgate-poll-rerun.log`, `/tmp/idgate-talent-rerun.log`, `/tmp/idgate-server-final.log`, `/tmp/idgate-ui-final.log`, `/tmp/idgate-statements-final.log`, `/tmp/idgate-staged-smoke-final.log` and `/tmp/idgate-production-read-result.json`.
+
+The following feature-level results supplement the integrated verification above. Counts describe distinct cases per listed suite, not repeated runs.
 
 | Suite | Recorded result | Coverage |
 | --- | --- | --- |
@@ -95,7 +105,7 @@ Repeat relevant checks from the project root:
     npm run test:e2e -- authorization-profile.spec.ts delegations-14-15.spec.ts notification-lifecycle.spec.ts vacancy-authoring.spec.ts
     npm run test:sync-server
 
-Browser suites use isolated contexts with intercepted state API requests; they do not write test fixtures to live shared data. Server checks use isolated PostgreSQL and simulated provider failures. Final integrated sync/cache verification is release-owner work.
+Browser suites use isolated contexts with intercepted state API requests; they do not write test fixtures to live shared data. Server checks use isolated PostgreSQL and simulated provider failures. Integrated sync/cache verification includes first-load and restore races, storage failures, unknown future collections, two-tab baseline mismatch, legacy-client rejection and outage backoff.
 
 **Physical iPhone and Android devices have not yet been tested.** Browser engine and touch/viewport emulation are supporting evidence; actual devices, restored data and cross-device delivery remain manual acceptance items. Permissions and signatures remain the app’s existing **client demo model**, not a new backend security or identity-verification system.
 

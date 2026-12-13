@@ -15,6 +15,7 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
       await context.route('**/api/state**', route => route.fulfill({ status: 404, json: {} }))
       await context.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
       const page = await context.newPage()
+      await page.bringToFront()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       try {
@@ -22,7 +23,9 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.getByRole('button', { name: 'Sign in', exact: true }).click()
         await page.getByRole('button').filter({ hasText: 'Hossam Kamal Fouad' }).first().click()
         await page.getByRole('button', { name: 'Authenticate', exact: true }).click()
-        await expect(page.locator('main')).toHaveAttribute('data-route', '/home')
+        // Hosted mobile WebKit can defer the simulated authentication/redirect
+        // while the browser starts; wait for completion before checking routes.
+        await expect(page.locator('main')).toHaveAttribute('data-route', '/home', { timeout: 15_000 })
         for (const route of ['/home', '/messages', '/tools', '/settings', '/settings/wallet', '/notifications']) {
           await page.evaluate(route => { location.hash = '#' + route }, route)
           await expect(page.locator('main')).toHaveAttribute('data-route', route)

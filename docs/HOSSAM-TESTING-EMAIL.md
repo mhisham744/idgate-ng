@@ -4,9 +4,9 @@ Subject: IDGate v1.7.0 — authorization and delegation testing
 
 Hi Hossam,
 
-Please wait for my confirmation that v1.7.0 is deployed and our shared test data has been restored before starting this round.
+Classic IDGate v1.7.0 is now online: https://idgate-ng.vercel.app/. Please start shared-data testing after we restore the latest saved test workspace.
 
-We’re moving storage to the Neon Free plan without upgrading Upstash. For recovery, use the same browser and device holding your latest data: download a local backup first, then review the saved copy before restoring it for everyone. Please keep that browser’s data intact.
+Storage now uses the Neon Free plan without upgrading Upstash. For recovery, use the same browser and device holding your latest data: choose **Download local backup**, then **Restore from this device**, review the counts and confirm the latest copy. Please keep that browser’s data intact.
 
 Once confirmed, open https://idgate-ng.vercel.app/ on desktop, iPhone Safari and Android Chrome. No installation is needed. Refresh, check v1.7.0 in Settings, and use the identity switcher to test personal and organization roles.
 
