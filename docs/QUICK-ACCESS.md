@@ -45,12 +45,18 @@ The main Workspace links remain above this section. English/Arabic labels follow
 
 ## Release verification
 
+Published December 13, 2026 at https://idgate-ng.vercel.app/. Application commit/tag: `db7382c` / `v1.8.0`. Deployment: `dpl_DZcoER3pLbiXud72ysKAw1Jfa85F`. The local review app on port 5173 was updated too.
+
 Automated checks use fresh isolated browser contexts and intercept the shared-state API; they never upload test fixtures to the live workspace.
 
 - 28 Quick Access cases across Chromium and WebKit cover saved order, add/remove/reset/empty lists, separate users, role availability, storage failures, synchronization conflicts, keyboard use and 320px touch layouts.
 - 58 existing synchronization and recruitment-layout cases passed alongside this feature, including offline edits, recovery safeguards and English/Arabic light/dark layouts.
 - The compiled app passed four complete UI journeys: Chromium and WebKit at 1440px and 320px, using actual sign-in, customization, reload, sign-out/account switching, page pins, and Arabic/dark navigation.
+- The staged production build passed those four Quick Access journeys again, plus four general smoke journeys covering six main routes and real Excel downloads. That exact build was then promoted.
+- The public URL returns v1.8.0. Read-only API checks returned 200 with an existing workspace at revision 1, 304 for an unchanged revision and 428 for an obsolete client protocol. The release runtime error scan returned no error records in its five-minute window.
 - Application TypeScript, production build and whitespace checks passed. Browser emulation is verified; physical iPhone/Android acceptance remains part of Hossam’s walkthrough above.
+
+Local evidence: `/tmp/idgate-1.8-final-tests.log`, `/tmp/idgate-1.8-quick-access-final.log`, `/tmp/idgate-1.8-hosted-quick-access/`, `/tmp/idgate-1.8-hosted-smoke/`, `/tmp/idgate-1.8-production-api.json` and `/tmp/idgate-1.8-runtime-errors.jsonl`.
 
 Repeat the checks from the project root:
 
