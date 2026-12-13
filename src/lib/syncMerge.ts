@@ -1,0 +1,49 @@
+export type SharedWorld = Record<string, any>
+export const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/** Merge independent edits; never silently choose a winner for conflicting edits. */
+export function mergeWorld(base: SharedWorld, local: SharedWorld, remote: SharedWorld): { data: SharedWorld; conflicts: string[] } {
+  const conflicts: string[] = []
+  const merge = (before: any, mine: any, theirs: any, path: string): any => {
+    if (sameValue(mine, before)) return theirs
+    if (sameValue(theirs, before) || sameValue(mine, theirs)) return mine
+    const object = (value: any) => value !== null && typeof value === 'object' && !Array.isArray(value)
+    if ([before, mine, theirs].every(Array.isArray)) {
+      const all = [...before, ...mine, ...theirs]
+      if (all.every(item => object(item) && typeof item.id === 'string')) {
+        const index = (items: any[]) => new Map(items.map(item => [item.id, item]))
+        const b = index(before), l = index(mine), r = index(theirs)
+        return [...new Set([...theirs.map((item: any) => item.id), ...mine.map((item: any) => item.id), ...before.map((item: any) => item.id)])]
+          .map(id => merge(b.get(id), l.get(id), r.get(id), path + '.' + id)).filter(item => item !== undefined)
+      }
+      // Primitive arrays in the shared world are membership lists (read-by, IDs, etc.).
+      if (all.every(item => typeof item === 'string')) {
+        const deleted = new Set(before.filter((item: string) => !mine.includes(item) || !theirs.includes(item)))
+        return [...new Set([...theirs, ...mine])].filter(item => !deleted.has(item))
+      }
+    }
+    if (object(before) && object(mine) && object(theirs)) {
+      const result: SharedWorld = {}
+      for (const key of new Set([...Object.keys(before), ...Object.keys(mine), ...Object.keys(theirs)])) {
+        if (['__proto__', 'prototype', 'constructor'].includes(key)) continue
+        const value = merge(before[key], mine[key], theirs[key], path ? path + '.' + key : key)
+        if (value !== undefined) result[key] = value
+      }
+      return result
+    }
+    conflicts.push(path)
+    return mine
+  }
+  return { data: merge(base, local, remote, ''), conflicts }
+}
+
+/** Accept app exports and legacy persisted snapshots, without session or executable keys. */
+export function parseBackup(value: unknown, actionKeys: string[] = []): SharedWorld {
+  const envelope = value as any
+  const data = envelope?.data ?? envelope?.state ?? envelope
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !['normals', 'virtuals', 'entities'].every(key => Array.isArray(data[key]))) throw new Error('invalid-backup')
+  const clean: SharedWorld = {}
+  // Preserve unfamiliar data slices so an older open tab cannot delete a newer collection.
+  for (const key of Object.keys(data)) if (!['__proto__', 'prototype', 'constructor', 'active', 'normalId', '_localSyncBaseRev', ...actionKeys].includes(key)) clean[key] = data[key]
+  return clean
+}

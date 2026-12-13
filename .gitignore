@@ -32,3 +32,4 @@ android/local.properties
 !debug.keystore
 .idea/
 .env*
+.neon

@@ -1,12 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { Redis } from '@upstash/redis'
+import { whatsAppStoreFromEnv } from '../server/whatsapp-store.js'
 
 /**
- * Send a WhatsApp text message via the WhatsApp Cloud API, and record it in Redis
+ * Send a WhatsApp text message via the WhatsApp Cloud API, and record it in storage
  * so the in-app test screen can show the conversation. Server-side only — the token
  * never reaches the browser.
  *
- * Env: WA_TOKEN (access token), WA_PHONE_NUMBER_ID, plus Upstash REST vars.
+ * Env: WA_TOKEN, WA_PHONE_NUMBER_ID, and the shared-state database connection.
  */
 const GRAPH = 'https://graph.facebook.com/v21.0'
 
@@ -36,10 +36,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Best-effort: record the outbound message in the per-number thread.
   try {
-    const redis = Redis.fromEnv()
-    const msg = { id: data?.messages?.[0]?.id ?? `out_${Date.now()}`, dir: 'out', peer: to, text, at: new Date().toISOString() }
-    await redis.lpush(`wa:thread:${to}`, msg)
-    await redis.ltrim(`wa:thread:${to}`, 0, 199)
+    await whatsAppStoreFromEnv()?.append({ id: data?.messages?.[0]?.id ?? `out_${Date.now()}`, dir: 'out', peer: to, text, at: new Date().toISOString() })
   } catch {
     /* store optional — send still succeeded */
   }

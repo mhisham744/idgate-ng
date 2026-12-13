@@ -12,6 +12,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { useStore } from '@/store'
+import { canManageEntity } from '@/lib/authorization'
 import { STRUCTURE_ROOT_CODE } from '@/types'
 import type { StructureKind, StructureNode } from '@/types'
 import { Button, Input, Modal, cx } from '@/ui/primitives'
@@ -108,6 +109,7 @@ export function OrgChart({
   canDelete?: boolean
 }) {
   const addStructureNode = useStore((s) => s.addStructureNode)
+  const mayCreate = useStore(s => canManageEntity(s, entityId, 'admin.structure.create'))
   const removeStructureNode = useStore((s) => s.removeStructureNode)
 
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -302,7 +304,7 @@ export function OrgChart({
   const selectedNode = selected ? nodes.find((n) => n.id === selected) : null
   const addChild = () => {
     const text = addText.trim()
-    if (!text) return
+    if (!text || !mayCreate) return
     const parentLevel = selectedNode ? selectedNode.level : 0
     const parentId = selectedNode ? selectedNode.id : ensureRoot()
     const level = parentLevel + 1
@@ -510,6 +512,7 @@ export function OrgChart({
                       )}
                     >
                       <button
+                        disabled={!mayCreate}
                         onClick={(e) => {
                           e.stopPropagation()
                           setSelected(n.id)
@@ -608,6 +611,7 @@ export function OrgChart({
           )}
           <Input
             id="orgchart-add"
+            disabled={!mayCreate}
             value={addText}
             onChange={(e) => setAddText(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && addChild()}
@@ -615,7 +619,7 @@ export function OrgChart({
             className="flex-1"
           />
         </div>
-        <Button size="sm" variant="secondary" onClick={addChild} disabled={!addText.trim()}>
+        <Button size="sm" variant="secondary" onClick={addChild} disabled={!addText.trim() || !mayCreate}>
           <Plus size={14} />
         </Button>
       </div>

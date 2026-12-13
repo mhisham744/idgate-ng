@@ -32,10 +32,13 @@ import {
 } from '@/data/reference'
 import { STRUCTURE_ROOT_CODE } from '@/types'
 import type { Ability } from '@/store'
-import type { ActorRef, Profile, StructureKind, StructureNode, VirtualCharacter } from '@/types'
+import type { ActorRef, Profile, StructureKind, StructureNode, TransactionKey, VirtualCharacter } from '@/types'
 import { useResolveActor } from '@/components/identity'
 import { EntityVerificationBadge } from '@/components/VerificationBadge'
 import { mergedPermission, personalAddress } from '@/lib/identity'
+import { canManageEntity } from '@/lib/authorization'
+import { assignedDelegations } from '@/lib/delegationShares'
+import { grantedAuthorizationCount } from '@/data/authorization'
 import { OrgChart } from '@/components/OrgChart'
 import { StructureEditor } from '@/components/StructureEditor'
 import { ProfileEditor } from '@/components/ProfileEditor'
@@ -61,6 +64,14 @@ import type { Group } from '@/types'
 type Tab = 'structures' | 'profiles' | 'positions' | 'virtuals' | 'delegations'
 const STRUCTURE_KINDS = Object.keys(STRUCTURE_LABELS) as StructureKind[]
 const ABILITIES: Ability[] = ['create', 'change', 'display', 'delete']
+const TAB_PERMISSIONS: Record<Tab, TransactionKey[]> = {
+  structures: ['admin.structure.create', 'admin.structure.display', 'admin.structure.edit'],
+  profiles: ['admin.profile.create', 'admin.profile.display', 'admin.profile.edit'],
+  positions: ['admin.position.create', 'admin.position.display', 'admin.position.edit'],
+  virtuals: ['admin.createVirtualAccount', 'admin.virtual.display', 'admin.virtual.edit', 'admin.virtual.block', 'admin.account.unlink', 'admin.account.block', 'admin.account.delegation.edit', 'admin.account.delegation.delete'],
+  delegations: ['admin.delegation.create', 'admin.delegation.edit'],
+}
+const MANAGEMENT_PERMISSIONS: TransactionKey[] = ['admin.organization.display', ...Object.values(TAB_PERMISSIONS).flat()]
 
 export function EntityManage() {
   const { id } = useParams()
@@ -134,20 +145,18 @@ export function EntityManage() {
   // Administrator virtual, or any virtual of this entity whose profile grants
   // admin rights. The personal account (even the admin person) must switch.
   const activeVirtual = active?.kind === 'virtual' ? virtual(active.virtualId) : undefined
-  const canManage =
-    !!activeVirtual &&
-    activeVirtual.entityId === id &&
-    (activeVirtual.positionName === 'Administrator' || can('admin.changeVirtualAccount', 'change'))
+  const canManage = !!activeVirtual && MANAGEMENT_PERMISSIONS.some(key => canManageEntity(useStore.getState(), id, key))
 
   // The signed-in person's own accounts that CAN manage this org — offered as a
   // one-tap switch instead of a dead end (e.g. right after activating a new org).
   const managerAccounts = !canManage && normalId
     ? entVirtuals.filter((v) => {
         if (v.status !== 'active') return false
-        const mine = v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active')
+        const link = v.links?.find(l => l.normalId === normalId)
+        const mine = link ? link.status === 'active' : v.linkedNormalId === normalId
         if (!mine) return false
-        if (v.positionName === 'Administrator') return true
-        return mergedPermission(profiles.filter((p) => v.profileIds.includes(p.id)), 'admin.changeVirtualAccount').change
+        const grants = profiles.filter(p => v.profileIds.includes(p.id))
+        return MANAGEMENT_PERMISSIONS.some(key => mergedPermission(grants, key).create)
       })
     : []
 
@@ -182,6 +191,7 @@ export function EntityManage() {
 
   // Entity-level block/unblock → notify every active-linked person (no-reply).
   const handleBlockEntity = (v: VirtualCharacter) => {
+    if (!canManageEntity(useStore.getState(), v.entityId, 'admin.virtual.block')) return
     const willBlock = v.status !== 'blocked'
     const recipients = (v.links ?? [])
       .filter((l) => l.status === 'active')
@@ -199,13 +209,14 @@ export function EntityManage() {
     blockVirtual(v.id, willBlock)
   }
 
-  const tabs: { key: Tab; label: string; n: number }[] = [
+  const tabs = ([
     { key: 'structures', label: t('communicationStructure'), n: entStructures.filter((n) => n.level > 0).length },
     { key: 'profiles', label: t('authorization'), n: entProfiles.length },
     { key: 'positions', label: t('positions'), n: entPositions.length },
     { key: 'virtuals', label: L('Virtual Entity', 'الكيان الافتراضي'), n: entVirtuals.length },
     { key: 'delegations', label: L('Delegations', 'التفويضات'), n: entDelegations.length },
-  ]
+  ] as { key: Tab; label: string; n: number }[]).filter(item => TAB_PERMISSIONS[item.key].some(key => can(key)))
+  const visibleTab = tabs.some(item => item.key === tab) ? tab : tabs[0]?.key
 
   return (
     <div className="p-4 space-y-4 pb-8">
@@ -260,13 +271,13 @@ export function EntityManage() {
       {/* tab bar */}
       <div className="classic-entity-tabs">
         {tabs.map((tb) => (
-          <Chip key={tb.key} active={tab === tb.key} onClick={() => setTab(tb.key)}>
+          <Chip key={tb.key} active={visibleTab === tb.key} onClick={() => setTab(tb.key)}>
             {tb.label} · {tb.n}
           </Chip>
         ))}
       </div>
 
-      {tab === 'structures' && (
+      {visibleTab === 'structures' && (
         <div className="space-y-3">
           {/* view toggle */}
           <div className="flex items-center justify-between gap-2">
@@ -375,9 +386,9 @@ export function EntityManage() {
         </div>
       )}
 
-      {tab === 'profiles' && (
+      {visibleTab === 'profiles' && (
         <div className="space-y-2">
-          <Button full variant={entProfiles.length === 0 ? 'primary' : 'secondary'} onClick={() => { setProfEdit(null); setProfOpen(true) }}>
+          <Button full disabled={!can('admin.profile.create')} variant={entProfiles.length === 0 ? 'primary' : 'secondary'} onClick={() => { setProfEdit(null); setProfOpen(true) }}>
             <Plus size={16} /> {L('New profile', 'بروفايل جديد')}
           </Button>
           <SearchBox value={profileQuery} onChange={setProfileQuery} placeholder={L('Search profiles…', 'ابحث في البروفايلات…')} />
@@ -392,8 +403,8 @@ export function EntityManage() {
                     <Row
                       leading={<Avatar name={p.name} color="#4f46e5" size={38} square icon={<Shield size={16} />} />}
                       title={p.name}
-                      subtitle={`${Object.keys(p.permissions).length} ${L('transactions granted', 'معاملة ممنوحة')}`}
-                      trailing={<Badge tone="gate">{Object.keys(p.permissions).length}</Badge>}
+                      subtitle={`${grantedAuthorizationCount(p)} ${L('transactions granted', 'معاملة ممنوحة')}`}
+                      trailing={<Badge tone="gate">{grantedAuthorizationCount(p)}</Badge>}
                     />
                   </Card>
                 ))}
@@ -402,13 +413,13 @@ export function EntityManage() {
         </div>
       )}
 
-      {tab === 'positions' && (
+      {visibleTab === 'positions' && (
         <PositionsTab L={L} entityId={id} positions={entPositions} addPosition={addPosition} updatePosition={updatePosition} query={positionQuery} setQuery={setPositionQuery} />
       )}
 
-      {tab === 'virtuals' && (
+      {visibleTab === 'virtuals' && (
         <div className="space-y-2">
-          <Button full variant={entVirtuals.length === 0 ? 'primary' : 'secondary'} onClick={() => setVirtualAddOpen(true)}>
+          <Button full disabled={!can('admin.createVirtualAccount')} variant={entVirtuals.length === 0 ? 'primary' : 'secondary'} onClick={() => setVirtualAddOpen(true)}>
             <Plus size={16} /> {t('addVirtualEntity')}
           </Button>
           <SearchBox value={virtualQuery} onChange={setVirtualQuery} placeholder={L('Search virtual entities…', 'ابحث في الكيانات…')} />
@@ -447,12 +458,12 @@ export function EntityManage() {
         </div>
       )}
 
-      {tab === 'delegations' && (
+      {visibleTab === 'delegations' && (
         <DelegationsTab L={L} entityId={id} delegations={entDelegations} addDelegation={addDelegation} updateDelegation={updateDelegation} />
       )}
 
       {/* profile create / edit */}
-      <ProfileEditor open={profOpen} onClose={() => setProfOpen(false)} entityId={id} profile={profEdit} />
+      <ProfileEditor open={profOpen} onClose={() => setProfOpen(false)} entityId={id} profile={profEdit} readOnly={!!profEdit && !can('admin.profile.edit')} />
 
       {/* virtual entity add / edit / display */}
       <Sheet open={virtualAddOpen} onClose={() => setVirtualAddOpen(false)} title={t('addVirtualEntity')}>
@@ -538,6 +549,8 @@ function PositionsTab({
   query: string
   setQuery: (v: string) => void
 }) {
+  const mayCreate = useStore(s => canManageEntity(s, entityId, 'admin.position.create'))
+  const mayEdit = useStore(s => canManageEntity(s, entityId, 'admin.position.edit'))
   const [name, setName] = useState('')
   const [editId, setEditId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
@@ -545,10 +558,11 @@ function PositionsTab({
   return (
     <Card className="p-4 space-y-3">
       <div className="flex items-center gap-2">
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={L('New position…', 'وظيفة جديدة…')} />
+        <Input disabled={!mayCreate} value={name} onChange={(e) => setName(e.target.value)} placeholder={L('New position…', 'وظيفة جديدة…')} />
         <Button
           size="sm"
           variant="secondary"
+          disabled={!mayCreate}
           onClick={() => {
             if (!name.trim()) return
             addPosition(entityId, name.trim())
@@ -584,6 +598,7 @@ function PositionsTab({
                 <Briefcase size={14} className="text-gate-600" />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700">{p.name}</span>
                 <button
+                  disabled={!mayEdit}
                   onClick={() => { setEditId(p.id); setEditName(p.name) }}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-gate-600"
                   aria-label={L('Edit', 'تعديل')}
@@ -612,6 +627,8 @@ function DelegationsTab({
   addDelegation: (d: Omit<import('@/types').DelegationItem, 'id'>) => void
   updateDelegation: (id: string, patch: Partial<import('@/types').DelegationItem>) => void
 }) {
+  const mayCreate = useStore(s => canManageEntity(s, entityId, 'admin.delegation.create'))
+  const mayEdit = useStore(s => canManageEntity(s, entityId, 'admin.delegation.edit'))
   const [subject, setSubject] = useState('')
   const [limit, setLimit] = useState('')
   const [authReq, setAuthReq] = useState('')
@@ -623,6 +640,7 @@ function DelegationsTab({
   const [editDelegateOthers, setEditDelegateOthers] = useState<'no' | 'yes'>('no')
   return (
     <Card className="p-4 space-y-3">
+      <fieldset disabled={!mayCreate} className="space-y-3 disabled:opacity-60">
       <Field label={L('Subject', 'الموضوع')}>
         <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
       </Field>
@@ -641,8 +659,9 @@ function DelegationsTab({
       <Button
         size="sm"
         variant="secondary"
-        disabled={!subject.trim()}
+        disabled={!mayCreate || !subject.trim()}
         onClick={() => {
+          if (!mayCreate || !subject.trim()) return
           addDelegation({
             entityId,
             subject: subject.trim(),
@@ -659,11 +678,12 @@ function DelegationsTab({
       >
         <Plus size={14} /> {L('Add', 'إضافة')}
       </Button>
+      </fieldset>
       {delegations.length > 0 && (
         <div className="space-y-1.5">
           {delegations.map((d) =>
             editId === d.id ? (
-              <div key={d.id} className="space-y-2 rounded-xl bg-slate-50 p-2.5">
+              <fieldset key={d.id} disabled={!mayEdit} className="space-y-2 rounded-xl bg-slate-50 p-2.5 disabled:opacity-60">
                 <Input value={editSubject} onChange={(e) => setEditSubject(e.target.value)} placeholder={L('Subject', 'الموضوع')} />
                 <Input inputMode="numeric" dir="ltr" value={editLimit} onChange={(e) => setEditLimit(e.target.value.replace(/[^\d]/g, ''))} placeholder={L('Max. amount', 'أقصى مبلغ')} />
                 <Input inputMode="numeric" dir="ltr" value={editAuthReq} onChange={(e) => setEditAuthReq(e.target.value.replace(/[^\d]/g, ''))} placeholder={L('Number of authorization required', 'عدد التفويضات المطلوبة')} />
@@ -674,8 +694,9 @@ function DelegationsTab({
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    disabled={!editSubject.trim()}
+                    disabled={!mayEdit || !editSubject.trim()}
                     onClick={() => {
+                      if (!mayEdit || !editSubject.trim()) return
                       // Only overwrite the limit when a new numeric value is entered,
                       // so editing just the subject doesn't wipe a legacy text limit.
                       updateDelegation(d.id, {
@@ -691,7 +712,7 @@ function DelegationsTab({
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setEditId(null)}>{L('Cancel', 'إلغاء')}</Button>
                 </div>
-              </div>
+              </fieldset>
             ) : (
               <div key={d.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
                 <span className="min-w-0 flex-1 truncate">
@@ -701,14 +722,16 @@ function DelegationsTab({
                   {d.delegateOthers && <span className="text-slate-400"> · {L('delegable', 'قابل للتفويض')}</span>}
                 </span>
                 <button
+                  disabled={!mayEdit}
                   onClick={() => {
+                    if (!mayEdit) return
                     setEditId(d.id)
                     setEditSubject(d.subject)
                     setEditLimit(d.limitAmount != null ? String(d.limitAmount) : '')
                     setEditAuthReq(d.authorizationsRequired != null ? String(d.authorizationsRequired) : '')
                     setEditDelegateOthers(d.delegateOthers ? 'yes' : 'no')
                   }}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-gate-600"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-gate-600 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label={L('Edit', 'تعديل')}
                 >
                   <Pencil size={13} />
@@ -743,6 +766,7 @@ function VirtualRow({
   locked?: boolean
   adminVirtual?: boolean
 }) {
+  const can = useStore(s => s.can)
   const navigate = useNavigate()
   const resolve = useResolveActor()
   const r = resolve({ kind: 'virtual', virtualId: v.id })
@@ -799,13 +823,13 @@ function VirtualRow({
         </div>
       ) : (
         <div className="flex flex-wrap gap-1.5 border-t border-slate-100 pt-2">
-          <Button size="sm" variant="subtle" onClick={onDisplay}>
+          <Button size="sm" variant="subtle" disabled={!can('admin.virtual.display')} onClick={onDisplay}>
             <Eye size={13} /> {t('display')}
           </Button>
-          <Button size="sm" variant="secondary" onClick={onEdit}>
+          <Button size="sm" variant="secondary" disabled={!can('admin.virtual.edit')} onClick={onEdit}>
             <Pencil size={13} /> {t('edit')}
           </Button>
-          <Button size="sm" variant={v.status === 'blocked' ? 'secondary' : 'danger'} onClick={onBlock}>
+          <Button size="sm" disabled={!can('admin.virtual.block')} variant={v.status === 'blocked' ? 'secondary' : 'danger'} onClick={onBlock}>
             <Ban size={13} /> {v.status === 'blocked' ? L('Unblock entity', 'إلغاء حظر الكيان') : L('Block entity', 'حظر الكيان')}
           </Button>
         </div>
@@ -838,14 +862,18 @@ function LinkBox({
   adminVirtual?: boolean
 }) {
   const setLinkStatus = useStore((s) => s.setLinkStatus)
-  const updateLinkDelegation = useStore((s) => s.updateLinkDelegation)
   const setLinkDelegations = useStore((s) => s.setLinkDelegations)
   const setLinkValidity = useStore((s) => s.setLinkValidity)
+  const mayEditGrants = useStore(s => canManageEntity(s, v.entityId, 'admin.account.delegation.edit'))
+  const mayDeleteGrants = useStore(s => canManageEntity(s, v.entityId, 'admin.account.delegation.delete'))
+  const mayUnlink = useStore(s => canManageEntity(s, v.entityId, 'admin.account.unlink'))
+  const mayBlock = useStore(s => canManageEntity(s, v.entityId, 'admin.account.block'))
   const entDelegations = useStore((s) => s.delegations).filter((d) => d.entityId === v.entityId)
   const active = useStore((s) => s.active)
   const sendSystemMessage = useStore((s) => s.sendSystemMessage)
   // Change this person's link status, auto-notifying them with a no-reply message.
   const notifyLink = (next: 'unlinked' | 'blocked' | 'active', subjEn: string, subjAr: string, bodyEn: string, bodyAr: string) => {
+    if (next === 'unlinked' ? !mayUnlink : !mayBlock) return
     if (active) sendSystemMessage(active as ActorRef, [{ kind: 'normal', normalId: link.normalId }], L(subjEn, subjAr), L(bodyEn, bodyAr))
     setLinkStatus(v.id, link.normalId, next)
   }
@@ -856,7 +884,16 @@ function LinkBox({
   const [editVal, setEditVal] = useState(false)
   const [lfrom, setLfrom] = useState(link.validity?.from ?? '')
   const [lto, setLto] = useState(link.validity?.to ?? '')
-  const curDels = link.delegations ?? (link.delegation ? [link.delegation] : [])
+  const curDels = assignedDelegations(v, link, entDelegations)
+  const [grantEdit, setGrantEdit] = useState<number | null>(null)
+  const [grantAmount, setGrantAmount] = useState('')
+  const [grantCount, setGrantCount] = useState('')
+  const [grantFrom, setGrantFrom] = useState('')
+  const [grantTo, setGrantTo] = useState('')
+  const [grantOpen, setGrantOpen] = useState(true)
+  const grantNumbersValid = (!grantAmount || Number.isFinite(Number(grantAmount)) && Number(grantAmount) >= 0) &&
+    (!grantCount || Number.isInteger(Number(grantCount)) && Number(grantCount) > 0)
+  const grantDatesValid = grantOpen || !!grantFrom && !!grantTo && grantFrom <= grantTo
 
   const statusLabel: Record<string, string> = {
     waiting: L('Waiting response', 'بانتظار الرد'),
@@ -879,7 +916,7 @@ function LinkBox({
       </div>
       <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
         <span>{L('Validity', 'الصلاحية')}: <span dir="ltr">{fmtVal(link.validity)}</span></span>
-        {link.status === 'active' && (
+        {link.status === 'active' && mayEditGrants && (
           <button onClick={() => setEditVal((x) => !x)} className="font-medium text-gate-600">
             {editVal ? L('Done', 'تم') : L('Manage validity & grants', 'إدارة الصلاحية والتفويضات')}
           </button>
@@ -889,24 +926,44 @@ function LinkBox({
       {curDels.length > 0 && (
         <div className="space-y-1">
           {curDels.map((d, i) => (
-            <div key={i} className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1 text-[10px] text-slate-500">
+            <div key={i} className="space-y-2 rounded-lg bg-white px-2 py-1 text-[10px] text-slate-500">
+              <div className="flex items-center justify-between gap-2">
               <span className="min-w-0 truncate">
                 {L('Delegation', 'تفويض')}: <span className="font-medium text-slate-700">{d.subject}</span>
                 {d.limitAmount != null && <span> · {d.limitAmount.toLocaleString()}</span>}
+                {d.authorizationsRequired != null && <span> · {L('Authorizations', 'عدد التفويضات')}: {d.authorizationsRequired}</span>}
                 <span> · {fmtVal(d.validity)}</span>
               </span>
+              <button type="button" disabled={!mayEditGrants} className="min-h-8 shrink-0 px-2 font-medium text-gate-600 disabled:cursor-not-allowed disabled:opacity-40" aria-label={L('Edit delegation ', 'تعديل التفويض ') + d.subject} onClick={() => {
+                setGrantEdit(i); setGrantAmount(d.limitAmount?.toString() ?? ''); setGrantCount(d.authorizationsRequired?.toString() ?? entDelegations.find(item => item.subject === d.subject)?.authorizationsRequired?.toString() ?? '')
+                setGrantOpen(d.validity?.open ?? true); setGrantFrom(d.validity?.from ?? ''); setGrantTo(d.validity?.to ?? '')
+              }}>{L('Edit', 'تعديل')}</button>
               <button
-                onClick={() => setLinkDelegations(v.id, link.normalId, curDels.filter((_, j) => j !== i))}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-500"
+                disabled={!mayDeleteGrants}
+                onClick={() => { setLinkDelegations(v.id, link.normalId, curDels.filter((_, j) => j !== i)); setGrantEdit(null) }}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
                 aria-label={L('Remove', 'إزالة')}
               >
                 <Trash2 size={12} />
               </button>
+              </div>
+              {grantEdit === i && mayEditGrants && <div className="space-y-2 border-t border-slate-100 pt-2">
+                <div className="grid min-w-0 gap-2 sm:grid-cols-2"><Field label={L('Maximum amount', 'أقصى مبلغ')}><Input type="number" min={0} value={grantAmount} onChange={event => setGrantAmount(event.target.value)} /></Field><Field label={L('Number of authorizations', 'عدد التفويضات')}><Input type="number" min={1} step={1} value={grantCount} onChange={event => setGrantCount(event.target.value)} /></Field></div>
+                <label className="flex min-h-9 items-center gap-2 text-xs"><input type="checkbox" checked={grantOpen} onChange={event => setGrantOpen(event.target.checked)} />{L('Open-ended validity', 'صلاحية مفتوحة')}</label>
+                {!grantOpen && <div className="grid min-w-0 grid-cols-2 gap-2"><Field label={L('Valid from', 'ساري من')}><Input type="date" value={grantFrom} onChange={event => setGrantFrom(event.target.value)} /></Field><Field label={L('Valid until', 'ساري حتى')}><Input type="date" value={grantTo} onChange={event => setGrantTo(event.target.value)} /></Field></div>}
+                <div className="flex flex-wrap gap-2"><Button size="sm" disabled={!grantNumbersValid || !grantDatesValid} onClick={() => {
+                  setLinkDelegations(v.id, link.normalId, curDels.map((grant, index) => index === i ? { ...grant,
+                    limitAmount: grantAmount ? Number(grantAmount) : undefined, limit: grantAmount || (grant.limitAmount == null ? grant.limit : undefined),
+                    authorizationsRequired: grantCount ? Number(grantCount) : undefined,
+                    validity: grantOpen ? { open: true } : { open: false, from: grantFrom, to: grantTo } } : grant))
+                  setGrantEdit(null)
+                }}>{L('Save delegation', 'حفظ التفويض')}</Button><Button size="sm" variant="secondary" onClick={() => setGrantEdit(null)}>{L('Cancel', 'إلغاء')}</Button></div>
+              </div>}
             </div>
           ))}
         </div>
       )}
-      {editVal && (
+      {editVal && mayEditGrants && (
         <div className="space-y-2 rounded-lg bg-white px-2 py-2">
           {/* Link validity */}
           <div className="text-[10px] font-semibold text-slate-500">{L('Link validity', 'صلاحية الربط')}</div>
@@ -927,16 +984,17 @@ function LinkBox({
                     <button
                       key={d.id}
                       type="button"
+                      disabled={on && !mayDeleteGrants}
                       onClick={() =>
                         setLinkDelegations(
                           v.id,
                           link.normalId,
                           on
                             ? curDels.filter((x) => x.subject !== d.subject)
-                            : [...curDels, { subject: d.subject, limit: d.limit, limitAmount: d.limitAmount, validity: { open: true } }],
+                            : [...curDels, { delegationId: d.id, subject: d.subject, limit: d.limit, limitAmount: d.limitAmount, authorizationsRequired: d.authorizationsRequired, validity: { open: true } }],
                         )
                       }
-                      className="flex w-full items-center gap-2 text-start text-[11px]"
+                      className="flex w-full items-center gap-2 text-start text-[11px] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <span className={cx('flex h-4 w-4 shrink-0 items-center justify-center rounded border', on ? 'border-gate-500 bg-gate-600 text-light' : 'border-slate-300')}>
                         {on && <Check size={11} />}
@@ -958,22 +1016,22 @@ function LinkBox({
             </span>
           ) : (
             <>
-              <Button size="sm" variant="subtle" onClick={() => notifyLink('unlinked', 'Virtual account unlinked', 'تم فك ربط الحساب الافتراضي', `You have been unlinked from "${v.positionName}". This is an automated no-reply notice.`, `تم فك ربطك من "${v.positionName}". هذا إشعار آلي بلا رد.`)}>
+              <Button size="sm" variant="subtle" disabled={!mayUnlink} onClick={() => notifyLink('unlinked', 'Virtual account unlinked', 'تم فك ربط الحساب الافتراضي', `You have been unlinked from "${v.positionName}". This is an automated no-reply notice.`, `تم فك ربطك من "${v.positionName}". هذا إشعار آلي بلا رد.`)}>
                 <Unlink size={12} /> {t('unlink')}
               </Button>
-              <Button size="sm" variant="danger" onClick={() => notifyLink('blocked', 'Virtual account blocked', 'تم حظر الحساب الافتراضي', `Your account on "${v.positionName}" has been blocked. This is an automated no-reply notice.`, `تم حظر حسابك على "${v.positionName}". هذا إشعار آلي بلا رد.`)}>
+              <Button size="sm" variant="danger" disabled={!mayBlock} onClick={() => notifyLink('blocked', 'Virtual account blocked', 'تم حظر الحساب الافتراضي', `Your account on "${v.positionName}" has been blocked. This is an automated no-reply notice.`, `تم حظر حسابك على "${v.positionName}". هذا إشعار آلي بلا رد.`)}>
                 <Ban size={12} /> {t('block')}
               </Button>
             </>
           )
         )}
         {link.status === 'blocked' && (
-          <Button size="sm" variant="secondary" onClick={() => notifyLink('active', 'Virtual account unblocked', 'تم إلغاء حظر الحساب الافتراضي', `Your account on "${v.positionName}" has been unblocked and is active again.`, `تم إلغاء حظر حسابك على "${v.positionName}" وأصبح نشطًا.`)}>
+          <Button size="sm" variant="secondary" disabled={!mayBlock} onClick={() => notifyLink('active', 'Virtual account unblocked', 'تم إلغاء حظر الحساب الافتراضي', `Your account on "${v.positionName}" has been unblocked and is active again.`, `تم إلغاء حظر حسابك على "${v.positionName}" وأصبح نشطًا.`)}>
             {L('Unblock', 'إلغاء الحظر')}
           </Button>
         )}
         {link.status === 'waiting' && (
-          <Button size="sm" variant="ghost" onClick={() => setLinkStatus(v.id, link.normalId, 'rejected')}>
+          <Button size="sm" variant="ghost" disabled={!mayUnlink} onClick={() => setLinkStatus(v.id, link.normalId, 'rejected')}>
             {t('cancel')}
           </Button>
         )}

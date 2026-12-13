@@ -97,6 +97,35 @@ export type TransactionKey =
   | 'msg.forward'
   | 'msg.delete'
   | 'msg.save'
+  | 'msg.move'
+  | 'msg.schedule'
+  | 'settings.communicationArea'
+  | 'settings.registerOrganization'
+  | 'settings.news'
+  | 'settings.unifiedInbox'
+  | 'admin.organization.display'
+  | 'admin.structure.create'
+  | 'admin.structure.display'
+  | 'admin.structure.edit'
+  | 'admin.profile.create'
+  | 'admin.profile.display'
+  | 'admin.profile.edit'
+  | 'admin.position.create'
+  | 'admin.position.display'
+  | 'admin.position.edit'
+  | 'admin.virtual.display'
+  | 'admin.virtual.edit'
+  | 'admin.virtual.block'
+  | 'admin.account.unlink'
+  | 'admin.account.block'
+  | 'admin.account.delegation.edit'
+  | 'admin.account.delegation.delete'
+  | 'admin.delegation.create'
+  | 'admin.delegation.edit'
+  | 'admin.group.display'
+  | 'admin.group.edit'
+  | 'admin.group.delete'
+  | `tool.${'valuation' | 'voting' | 'election'}.${EvalType}`
   // Notification tools (require accept/reject/clarify/complete/close)
   | 'note.task'
   | 'note.calendar'
@@ -347,9 +376,48 @@ export interface VirtualLink {
   disconnectedAt?: string
   validity?: Validity
   /** @deprecated single grant — read via `delegations`. Kept for back-compat. */
-  delegation?: { subject: string; limit?: string; limitAmount?: number; validity?: Validity }
+  delegation?: VirtualDelegationGrant
   /** Delegations granted to this person on this entity, each with its own validity window. */
-  delegations?: { subject: string; limit?: string; limitAmount?: number; validity?: Validity }[]
+  delegations?: VirtualDelegationGrant[]
+}
+
+export interface VirtualDelegationGrant {
+  delegationId?: string
+  subject: string
+  limit?: string
+  limitAmount?: number
+  authorizationsRequired?: number
+  validity?: Validity
+}
+
+/** Informational proof of authority shared with a Directory account; never a new grant. */
+export interface DelegationShareRecord {
+  id: string
+  from: ActorRef
+  to: ActorRef
+  sourceVirtualId: string
+  sourceNormalId: string
+  sourceKey: string
+  sourceDelegationId?: string
+  sourceSubject: string
+  sharedAt: string
+  validity: Validity
+  snapshot: {
+    subject: string
+    limitText?: string
+    limitAmount?: number
+    authorizationsRequired?: number
+    validity: Validity
+    organization: string
+    userName: string
+    accountAddress: string
+    recipientName: string
+    recipientAddress: string
+  }
+  status: 'active' | 'unavailable'
+  sourceFingerprint: string
+  legacyTawkeelId?: string
+  history: { at: string; reason: string }[]
 }
 
 /**
@@ -839,10 +907,15 @@ export interface Tawkeel {
   grantor: ActorRef
   grantee: ActorRef
   subject: string
+  /** Historical shares are retained for audit but excluded from actual grants. */
+  origin?: 'grant' | 'delegation-share'
+  sourceDelegationId?: string
   /** Org whose delegation catalog this draws from (optional). */
   scopeEntityId?: string
   limitAmount?: number
   limitText?: string
+  authorizationsRequired?: number
+  remarks?: string
   validity: Validity
   status: TawkeelStatus
   grantedAt: string

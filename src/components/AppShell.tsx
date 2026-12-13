@@ -7,6 +7,7 @@ import { useTheme } from '@/theme'
 import { Badge, cx, Sheet, Input } from '@/ui/primitives'
 import { useResolveActor } from '@/components/identity'
 import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
+import { SyncNotice } from '@/components/SyncNotice'
 import { StatusBar } from '@/components/StatusBar'
 import { actorKey } from '@/lib/identity'
 import { useInboxScopeKeys, isUnreadFor, useMyInbox } from '@/lib/userScope'
@@ -168,7 +169,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <div className="classic-activity"><StatusBar /></div>
         <main id="main-content" ref={main} tabIndex={-1} data-route={location.pathname} className="classic-scroll thin-scroll">
-          <div className={cx('classic-page', wide && 'classic-page--wide')}>{children}</div>
+          <div className={cx('classic-page', wide && 'classic-page--wide')}><SyncNotice />{children}</div>
         </main>
         <nav className="classic-mobile-nav" aria-label={L('Mobile navigation', 'التنقل عبر الهاتف')}>
           {TABS.map(item => <NavLink key={item.to} to={item.to} className={() => cx(withinPath(item.to) && 'active')} aria-label={L(item.en, item.ar) + (count(item.to) ? ', ' + count(item.to) : '')}>

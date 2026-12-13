@@ -1,72 +1,81 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { Redis } from '@upstash/redis'
+import { MAX_STATE_BYTES, sanitizeWorld, stateStoreFromEnv, validRevision } from '../server/shared-state.js'
+import type { SharedStateStore, World } from '../server/shared-state.js'
 
-/**
- * Shared-state sync endpoint (Strategy edition).
- *
- * The app is otherwise a local-only prototype: zustand `persist` keeps the whole
- * world in each device's localStorage, so two devices diverge. This route backs a
- * SINGLE shared dataset in Upstash Redis so every device that opens the app sees
- * the same data (last-write-wins).
- *
- *   GET    → { rev, data }      (rev 0 / data null when nothing stored yet)
- *   PUT    { data }  → { rev }  (bumps a monotonic revision, stores the snapshot)
- *   DELETE → { rev: 0 }         (clears the shared world — used by in-app reset)
- *
- * Only deployed on Vercel (the static build has no /api). If the Upstash env vars
- * are missing the route returns 503 and the client silently falls back to
- * local-only mode.
- */
-
-// Persist `version` is baked into the key so a future schema bump can't mix
-// incompatible snapshots across clients.
-const DATA_KEY = 'idgate:shared:v7'
-const REV_KEY = 'idgate:shared:rev'
-
-function redisOrNull(): Redis | null {
-  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null
-  return Redis.fromEnv()
+function bodyOf(req: VercelRequest): Record<string, unknown> {
+  const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {})
+  if (Buffer.byteLength(raw) > MAX_STATE_BYTES) throw new RangeError('too-large')
+  const value = typeof req.body === 'string' ? JSON.parse(raw) : req.body ?? {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid-body')
+  return value
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const redis = redisOrNull()
-  if (!redis) {
-    res.status(503).json({ error: 'sync-unavailable' })
-    return
-  }
-  // No caching — clients poll this for fresh state.
-  res.setHeader('Cache-Control', 'no-store')
+function isWorld(value: unknown): value is World {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    ['normals', 'virtuals', 'entities'].every(key => Array.isArray((value as World)[key]))
+}
 
-  try {
-    if (req.method === 'GET') {
-      const stored = await redis.get<{ rev: number; data: unknown }>(DATA_KEY)
-      res.status(200).json(stored ?? { rev: 0, data: null })
-      return
+/** Dependency injection keeps handler tests entirely separate from deployed storage. */
+export function createStateHandler(getStore: () => SharedStateStore | null = stateStoreFromEnv) {
+  return async function handler(req: VercelRequest, res: VercelResponse) {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    const method = req.method ?? ''
+    if (!['GET', 'PUT', 'POST', 'DELETE'].includes(method)) {
+      res.setHeader('Allow', 'GET, PUT, POST, DELETE')
+      return res.status(405).json({ error: 'method-not-allowed' })
     }
 
-    if (req.method === 'PUT' || req.method === 'POST') {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
-      const data = body.data
-      if (data == null) {
-        res.status(400).json({ error: 'missing-data' })
-        return
+    let since: number | undefined
+    let baseRev: number | undefined
+    let data: World | null = null
+    if (method === 'GET') {
+      // Old open tabs downloaded the whole world every four seconds, even idle.
+      // Reject that protocol before waking the database or transferring payloads.
+      if (req.query?.protocol !== '2') return res.status(428).json({ error: 'client-update-required' })
+      const raw = req.query?.since
+      if (raw !== undefined) {
+        if (typeof raw !== 'string' || !/^(0|[1-9][0-9]*)$/.test(raw) || !validRevision(Number(raw))) {
+          return res.status(400).json({ error: 'invalid-revision' })
+        }
+        since = Number(raw)
       }
-      const rev = await redis.incr(REV_KEY)
-      await redis.set(DATA_KEY, { rev, data })
-      res.status(200).json({ rev })
-      return
+    } else {
+      let body: Record<string, unknown>
+      try { body = bodyOf(req) } catch (error) {
+        return res.status(error instanceof RangeError ? 413 : 400).json({ error: error instanceof RangeError ? 'state-too-large' : 'invalid-body' })
+      }
+      if (!Object.prototype.hasOwnProperty.call(body, 'baseRev')) return res.status(428).json({ error: 'client-update-required' })
+      if (!validRevision(body.baseRev)) return res.status(400).json({ error: 'invalid-revision' })
+      baseRev = body.baseRev
+      if (method !== 'DELETE') {
+        if (!isWorld(body.data)) return res.status(400).json({ error: 'invalid-state' })
+        try { data = sanitizeWorld(body.data) } catch { return res.status(400).json({ error: 'invalid-state' }) }
+      }
     }
 
-    if (req.method === 'DELETE') {
-      await redis.del(DATA_KEY)
-      await redis.del(REV_KEY)
-      res.status(200).json({ rev: 0 })
-      return
+    try {
+      const store = getStore()
+      if (!store) return res.status(503).json({ error: 'sync-unavailable' })
+      if (method === 'GET') {
+        // The usual polling request fetches a single integer, never the full shared world.
+        const revision = await store.revision()
+        res.setHeader('ETag', '"' + revision + '"')
+        if (since !== undefined && since === revision) return res.status(304).end()
+        const snapshot = await store.snapshot()
+        res.setHeader('ETag', '"' + snapshot.rev + '"')
+        return res.status(200).json(snapshot)
+      }
+      const revision = await store.compareAndSwap(baseRev!, data)
+      if (revision === null) return res.status(409).json({ error: 'revision-conflict' })
+      return res.status(200).json({ rev: revision })
+    } catch {
+      // Never expose connection strings, provider payloads or world data to clients/logs.
+      console.error(JSON.stringify({ event: 'idgate.state', outcome: 'backend-unavailable', method }))
+      res.setHeader('Retry-After', '30')
+      return res.status(503).json({ error: 'sync-unavailable' })
     }
-
-    res.setHeader('Allow', 'GET, PUT, POST, DELETE')
-    res.status(405).json({ error: 'method-not-allowed' })
-  } catch (err) {
-    res.status(500).json({ error: 'sync-failed', detail: String((err as Error)?.message ?? err) })
   }
 }
+
+export default createStateHandler()

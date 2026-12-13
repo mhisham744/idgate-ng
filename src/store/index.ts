@@ -9,6 +9,7 @@ import type {
   CredentialClaim,
   CredentialType,
   DelegationItem,
+  DelegationShareRecord,
   Draft,
   EntityStatus,
   Group,
@@ -38,11 +39,14 @@ import type {
 import { buildSeed } from '@/data/seed'
 import type { AppData } from '@/data/seed'
 import { actorKey, colorFor, mergedPermission, uid } from '@/lib/identity'
+import { canManageEntity } from '@/lib/authorization'
 import { TRANSACTIONS, makeInternalCode, nextInternalSeq, upgradeInternalCode } from '@/data/reference'
 import { useI18n } from '@/i18n'
 import { hasCompleteAssessment, isAssessmentNote, isAssessmentPastDeadline, isNoteClosed, isNotResponded, notificationDeadline, notificationPermission } from '@/lib/notifications'
 import { vacancyVisible } from '@/lib/recruitment'
 import { candidateMatchesVacancy, editableVacancyFields, validDirectoryAlerts, vacancyAlertBody, vacancyAlertsEnabled, vacancyAuthorIsActive, vacancyFieldsValid, vacancyMessageAddress } from '@/lib/vacancyAuthoring'
+import { directoryActors } from '@/lib/recruitment'
+import { accountSnapshot, assignedDelegations, delegationFingerprint, delegationShareBody, intersectWindows, migrateDelegationShares, shareableDelegations, tawkeelDetailsBody, validWindow, withinWindow } from '@/lib/delegationShares'
 
 // Bilingual string for store-originated no-reply system messages.
 const L2 = (en: string, ar: string) => (useI18n.getState().lang === 'ar' ? ar : en)
@@ -116,6 +120,9 @@ export interface NewNormalInput {
 }
 
 interface State extends AppData {
+  /** Local-only revision paired with this persisted snapshot; never shared. */
+  _localSyncBaseRev?: number
+  delegationShares: DelegationShareRecord[]
   // session
   normalId: string | null
   active: ActiveAccount | null
@@ -395,6 +402,7 @@ interface State extends AppData {
   removeProfile: (id: string) => void
   addDelegation: (d: Omit<DelegationItem, 'id'>) => void
   updateDelegation: (id: string, patch: Partial<DelegationItem>) => void
+  removeDelegation: (id: string) => void
   addPosition: (entityId: string, name: string) => string
   updatePosition: (id: string, name: string) => void
   removePosition: (id: string) => void
@@ -428,6 +436,8 @@ interface State extends AppData {
   /** A recipient pays a request-to-pay note; closes it and mints a payment credential. */
   payNote: (noteId: string, recipientKey: string, method: PayMethod, reference: string, credMeta: { serial: string; hash: string; signature: string; issuedAt: string }) => void
   grantTawkeel: (t: Tawkeel) => string
+  shareDelegations: (to: ActorRef[], selections: { key: string; validity: Validity }[]) => number
+  refreshDelegationShares: () => void
   revokeTawkeel: (id: string, reason?: string) => void
   exerciseTawkeel: (id: string) => void
   /** Record that the grantee has "shown" (forwarded) a tawkeel to other actors. */
@@ -534,6 +544,7 @@ function uniqueRecipients(from: ActorRef, to: ActorRef[], cc?: ActorRef[], bcc?:
  */
 export function normalizeData<T extends Record<string, any>>(data: T): T {
   if (!data) return data
+  migrateDelegationShares(data)
   if (Array.isArray(data.normals)) {
     ;(data as any).normals = data.normals.map((n: any) => {
       const searchName = (n.searchName ?? '').trim() || `${n.firstName ?? ''} ${n.surname ?? ''}`.trim()
@@ -556,6 +567,7 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       ...seed,
+      delegationShares: [],
       normalId: null,
       active: null,
       onboarded: false,
@@ -616,7 +628,8 @@ export const useStore = create<State>()(
         if (active.kind === 'normal') {
           // personal account: ungoverned for personal-createable transactions.
           if (ability === 'create') {
-            const def = TRANSACTIONS.find((t) => t.key === key)
+            const parent = key.match(/^(tool[.](?:valuation|voting|election))[.]/)?.[1]
+            const def = TRANSACTIONS.find((t) => t.key === (parent ?? key))
             return def ? def.personalCanCreate : false
           }
           return true // personal can display/change/delete its own artefacts
@@ -754,9 +767,9 @@ export const useStore = create<State>()(
         const e = get().entity(v.entityId)
         return !!e && (e.verification?.status === 'verified' || e.status === 'active')
       },
-      tawkeelsGrantedBy: (ref) => get().tawkeels.filter((t) => actorKey(t.grantor) === actorKey(ref)),
-      tawkeelsGrantedTo: (ref) => get().tawkeels.filter((t) => actorKey(t.grantee) === actorKey(ref)),
-      activeTawkeelFor: (ref) => get().tawkeels.find((t) => t.status === 'active' && actorKey(t.grantee) === actorKey(ref)),
+      tawkeelsGrantedBy: (ref) => get().tawkeels.filter((t) => t.origin !== 'delegation-share' && actorKey(t.grantor) === actorKey(ref)),
+      tawkeelsGrantedTo: (ref) => get().tawkeels.filter((t) => t.origin !== 'delegation-share' && actorKey(t.grantee) === actorKey(ref)),
+      activeTawkeelFor: (ref) => get().tawkeels.find((t) => t.origin !== 'delegation-share' && t.status === 'active' && actorKey(t.grantee) === actorKey(ref)),
       authorityLevelOf: (normalId) => {
         const n = get().normals.find((x) => x.id === normalId)
         const isAuthority = get().entities.some(
@@ -846,11 +859,13 @@ export const useStore = create<State>()(
         set((s) => ({ presenceByNormal: { ...s.presenceByNormal, [normalId]: p } }))
       },
       setInboxScope: (v) => {
+        if (!get().can('settings.unifiedInbox')) return
         const { normalId } = get()
         if (!normalId) return
         set((s) => ({ inboxScopeByNormal: { ...s.inboxScopeByNormal, [normalId]: v } }))
       },
       setNewsFeedEnabled: (v) => {
+        if (!get().can('settings.news')) return
         const { normalId } = get()
         if (!normalId) return
         set((s) => ({
@@ -861,6 +876,7 @@ export const useStore = create<State>()(
         }))
       },
       setNewsFeedScope: (v) => {
+        if (!get().can('settings.news')) return
         const { normalId } = get()
         if (!normalId) return
         set((s) => ({
@@ -1010,6 +1026,7 @@ export const useStore = create<State>()(
 
       // ── messages ─────────────────────────────────────────────────────────────
       sendMessage: ({ to, cc, bcc, subject, body, attachments, threadId, as, scheduledAt }) => {
+        if (scheduledAt && !get().can('msg.schedule')) return
         const { active } = get()
         const raw = (as ?? active) as ActorRef | null
         if (!raw) return
@@ -1128,6 +1145,7 @@ export const useStore = create<State>()(
         }))
       },
       moveMessage: (messageId, labelId) => {
+        if (!get().can('msg.move')) return
         const me = get().normalId
         if (!me) return
         const mine = new Set(get().labels.filter((l) => l.ownerNormalId === me).map((l) => l.id))
@@ -1211,6 +1229,7 @@ export const useStore = create<State>()(
 
       // ── drafts ─────────────────────────────────────────────────────────────────
       saveDraft: ({ id, to, cc, bcc, subject, body, attachments, threadId, as }) => {
+        if (!get().can('msg.save')) return ''
         const { active } = get()
         const owner = (as ?? active) as ActorRef | null
         if (!owner) return id ?? ''
@@ -1248,7 +1267,8 @@ export const useStore = create<State>()(
       // ── notifications ──────────────────────────────────────────────────────────
       createNotification: ({ kind, to, subject, body, targetDate, targetTime, targetVenue, evalType, ballot, sections, attachments, requiresSignature, payment }) => {
         const { active } = get()
-        if (!active || !get().can(notificationPermission(kind))) return
+        if (!active || !get().can(notificationPermission(kind)) ||
+          (evalType && ['valuation', 'voting', 'election'].includes(kind) && !get().can(('tool.' + kind + '.' + evalType) as TransactionKey))) return
         const RESPONSE = ['task', 'calendar', 'offer', 'voting', 'event', 'training', 'tender', 'meeting', 'conference', 'valuation', 'election', 'other']
         const cleanBallot = ballot?.map((b) => b.trim()).filter(Boolean)
         const cleanSections = sections
@@ -1736,6 +1756,7 @@ export const useStore = create<State>()(
 
       // ── contact / link ───────────────────────────────────────────────────────
       sendContactRequest: (to) => {
+        if (!get().can('tool.contactRequest')) return
         const { active } = get()
         if (!active) return
         const cr: ContactRequest = {
@@ -1862,6 +1883,8 @@ export const useStore = create<State>()(
         }
       },
       setLinkStatus: (virtualId, normalId, status) => {
+        const key = status === 'blocked' || status === 'active' ? 'admin.account.block' : status === 'waiting' ? 'admin.createLinkRequest' : 'admin.account.unlink'
+        if (!canManageEntity(get(), get().virtual(virtualId)?.entityId, key)) return
         const now = new Date().toISOString()
         set((s) => ({
           virtuals: s.virtuals.map((v) => {
@@ -1882,28 +1905,42 @@ export const useStore = create<State>()(
                   l.virtualId === virtualId && l.targetNormalId === normalId && l.status === 'pending' ? { ...l, status: 'rejected' } : l,
                 ),
         }))
+        get().refreshDelegationShares()
       },
       updateLinkDelegation: (virtualId, normalId, delegation) => {
-        set((s) => ({
-          virtuals: s.virtuals.map((v) => {
-            if (v.id !== virtualId) return v
-            const links = (v.links ?? []).map((l) => (l.normalId === normalId ? { ...l, delegation } : l))
-            return syncMirror(v, links)
-          }),
-        }))
+        get().setLinkDelegations(virtualId, normalId, delegation ? [delegation] : [])
       },
       setLinkDelegations: (virtualId, normalId, delegations) => {
+        const role = get().virtual(virtualId)
+        const link = role?.links?.find(item => item.normalId === normalId)
+        if (!role || !link) return
+        const mayEdit = canManageEntity(get(), role.entityId, 'admin.account.delegation.edit')
+        const mayDelete = canManageEntity(get(), role.entityId, 'admin.account.delegation.delete')
+        if (!mayEdit && !mayDelete) return
+        const before = assignedDelegations(role, link, get().delegations)
+        const after = delegations ?? []
+        if (JSON.stringify(before) === JSON.stringify(after)) return
+        const sameGrant = (a: { delegationId?: string; subject: string }, b: { delegationId?: string; subject: string }) =>
+          a.delegationId && b.delegationId ? a.delegationId === b.delegationId : a.subject === b.subject
+        const removes = before.some(item => !after.some(next => sameGrant(item, next)))
+        const edits = after.some(item => !before.some(previous => sameGrant(previous, item) && JSON.stringify(previous) === JSON.stringify(item)))
+        if (removes && !mayDelete || edits && !mayEdit) return
+        if (after.some(item => !item.subject.trim() || !validWindow(item.validity ?? { open: true }) ||
+          item.limitAmount != null && (!Number.isFinite(item.limitAmount) || item.limitAmount < 0) ||
+          item.authorizationsRequired != null && (!Number.isInteger(item.authorizationsRequired) || item.authorizationsRequired < 1))) return
         set((s) => ({
           virtuals: s.virtuals.map((v) => {
             if (v.id !== virtualId) return v
             const links = (v.links ?? []).map((l) =>
-              l.normalId === normalId ? { ...l, delegations, delegation: undefined } : l,
+              l.normalId === normalId ? { ...l, delegations: after, delegation: undefined } : l,
             )
             return syncMirror(v, links)
           }),
         }))
+        get().refreshDelegationShares()
       },
       setLinkValidity: (virtualId, normalId, validity) => {
+        if (!canManageEntity(get(), get().virtual(virtualId)?.entityId, 'admin.account.delegation.edit') || !validWindow(validity)) return
         set((s) => ({
           virtuals: s.virtuals.map((v) => {
             if (v.id !== virtualId) return v
@@ -1911,20 +1948,24 @@ export const useStore = create<State>()(
             return syncMirror(v, links)
           }),
         }))
+        get().refreshDelegationShares()
       },
 
       // ── groups ────────────────────────────────────────────────────────────────
       addGroup: (g) => {
+        if (get().active?.kind === 'virtual' && !get().can('admin.createGroupVirtual')) return ''
         const id = uid('g')
         set((s) => ({ groups: [{ ...g, id }, ...s.groups] }))
         return id
       },
       updateGroup: (id, patch) =>
+        (get().active?.kind === 'normal' || get().can('admin.group.edit')) &&
         set((s) => ({ groups: s.groups.map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
-      removeGroup: (id) => set((s) => ({ groups: s.groups.filter((g) => g.id !== id) })),
+      removeGroup: (id) => (get().active?.kind === 'normal' || get().can('admin.group.delete')) && set((s) => ({ groups: s.groups.filter((g) => g.id !== id) })),
 
       // ── communication areas ─────────────────────────────────────────────────────
       addCommunicationArea: (name) => {
+        if (!get().can('settings.communicationArea')) return ''
         const trimmed = name.trim()
         const owner = get().normalId ?? undefined
         // Prevent duplicates (case-insensitive) under the same personal account.
@@ -1941,6 +1982,7 @@ export const useStore = create<State>()(
 
       // ── master data ─────────────────────────────────────────────────────────────
       registerEntity: (e) => {
+        if (!get().can('settings.registerOrganization')) return ''
         const id = uid('e')
         const entity: LegalEntity = { ...e, id, status: e.status ?? 'draft' }
         set((s) => ({ entities: [...s.entities, entity] }))
@@ -1964,6 +2006,7 @@ export const useStore = create<State>()(
       activateEntity: (id) =>
         set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, status: 'active' } : e)) })),
       addStructureNode: (n) => {
+        if (!canManageEntity(get(), n.entityId, 'admin.structure.create')) return ''
         const id = uid('sn')
         set((s) => ({ structures: [...s.structures, { ...n, id }] }))
         return id
@@ -1985,25 +2028,64 @@ export const useStore = create<State>()(
           return { structures: s.structures.filter((n) => !toRemove.has(n.id)) }
         }),
       renameStructureNode: (id, name) =>
+        canManageEntity(get(), get().structures.find(n => n.id === id)?.entityId, 'admin.structure.edit') &&
         set((s) => ({ structures: s.structures.map((n) => (n.id === id ? { ...n, name } : n)) })),
       addProfile: (p) => {
+        if (!canManageEntity(get(), p.entityId, 'admin.profile.create')) return ''
         const id = uid('p')
         set((s) => ({ profiles: [...s.profiles, { ...p, id }] }))
         return id
       },
       updateProfile: (id, patch) =>
+        canManageEntity(get(), get().profiles.find(p => p.id === id)?.entityId, 'admin.profile.edit') &&
         set((s) => ({ profiles: s.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
       removeProfile: (id) => set((s) => ({ profiles: s.profiles.filter((p) => p.id !== id) })),
-      addDelegation: (d) => set((s) => ({ delegations: [...s.delegations, { ...d, id: uid('d') }] })),
-      updateDelegation: (id, patch) =>
-        set((s) => ({ delegations: s.delegations.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
+      addDelegation: (d) => {
+        if (!canManageEntity(get(), d.entityId, 'admin.delegation.create')) return
+        set((s) => ({ delegations: [...s.delegations, { ...d, id: uid('d') }] }))
+      },
+      updateDelegation: (id, patch) => {
+        const old = get().delegations.find(d => d.id === id)
+        if (!old || !canManageEntity(get(), old.entityId, 'admin.delegation.edit')) return
+        const next = { ...old, ...patch, id: old.id, entityId: old.entityId }
+        set(s => ({ delegations: s.delegations.map(d => d.id === id ? next : d), virtuals: s.virtuals.map(role => {
+          if (role.entityId !== old.entityId) return role
+          const update = (grant: NonNullable<VirtualLink['delegation']>) => {
+            if (grant.delegationId ? grant.delegationId !== id : grant.subject !== old.subject) return grant
+            return { ...grant, delegationId: id, subject: next.subject,
+              ...(grant.limit == null || grant.limit === old.limit ? { limit: next.limit } : {}),
+              ...(grant.limitAmount == null || grant.limitAmount === old.limitAmount ? { limitAmount: next.limitAmount } : {}),
+              ...(grant.authorizationsRequired == null || grant.authorizationsRequired === old.authorizationsRequired ? { authorizationsRequired: next.authorizationsRequired } : {}) }
+          }
+          return { ...role,
+            delegationSubjects: role.delegationSubjects.map(subject => subject === old.subject ? next.subject : subject),
+            delegationLimits: role.delegationLimits.map((limit, index) => role.delegationSubjects[index] === old.subject ? next.limit : limit),
+            links: role.links?.map(link => ({ ...link, delegation: link.delegation && update(link.delegation), delegations: link.delegations?.map(update) })) }
+        }) }))
+        get().refreshDelegationShares()
+      },
+      removeDelegation: (id) => {
+        const old = get().delegations.find(d => d.id === id)
+        if (!old || !canManageEntity(get(), old.entityId, 'admin.delegation.edit')) return
+        set(s => ({ delegations: s.delegations.filter(d => d.id !== id), virtuals: s.virtuals.map(role => {
+          if (role.entityId !== old.entityId) return role
+          const keep = (grant: NonNullable<VirtualLink['delegation']>) => grant.delegationId ? grant.delegationId !== id : grant.subject !== old.subject
+          return { ...role, delegationSubjects: role.delegationSubjects.filter(subject => subject !== old.subject),
+            delegationLimits: role.delegationLimits.filter((_, index) => role.delegationSubjects[index] !== old.subject),
+            links: role.links?.map(link => link.delegations != null || link.delegation ? ({ ...link, delegation: link.delegation && keep(link.delegation) ? link.delegation : undefined,
+              delegations: (link.delegations ?? (link.delegation ? [link.delegation] : [])).filter(keep) }) : link) }
+        }) }))
+        get().refreshDelegationShares()
+      },
       addPosition: (entityId, name) => {
+        if (!canManageEntity(get(), entityId, 'admin.position.create')) return ''
         const id = uid('pos')
         const pos: Position = { id, entityId, name }
         set((s) => ({ positions: [...s.positions, pos] }))
         return id
       },
       updatePosition: (id, name) =>
+        canManageEntity(get(), get().positions.find(p => p.id === id)?.entityId, 'admin.position.edit') &&
         set((s) => ({ positions: s.positions.map((p) => (p.id === id ? { ...p, name } : p)) })),
       removePosition: (id) => set((s) => ({ positions: s.positions.filter((p) => p.id !== id) })),
       addVirtual: (v) => {
@@ -2019,10 +2101,18 @@ export const useStore = create<State>()(
         set((s) => ({ virtuals: [...s.virtuals, vc] }))
         return id
       },
-      updateVirtual: (id, patch) =>
-        set((s) => ({ virtuals: s.virtuals.map((v) => (v.id === id ? { ...v, ...patch } : v)) })),
-      removeVirtual: (id) => set((s) => ({ virtuals: s.virtuals.filter((v) => v.id !== id) })),
-      linkVirtual: (virtualId, normalId) =>
+      updateVirtual: (id, patch) => {
+        if (!canManageEntity(get(), get().virtual(id)?.entityId, 'admin.virtual.edit')) return
+        set((s) => ({ virtuals: s.virtuals.map((v) => (v.id === id ? { ...v, ...patch, id: v.id, entityId: v.entityId } : v)) }))
+        get().refreshDelegationShares()
+      },
+      removeVirtual: (id) => {
+        if (!canManageEntity(get(), get().virtual(id)?.entityId, 'admin.deleteVirtualAccount')) return
+        set((s) => ({ virtuals: s.virtuals.filter((v) => v.id !== id) }))
+        get().refreshDelegationShares()
+      },
+      linkVirtual: (virtualId, normalId) => {
+        if (!canManageEntity(get(), get().virtual(virtualId)?.entityId, 'admin.createLinkRequest')) return
         set((s) => ({
           virtuals: s.virtuals.map((v) => {
             if (v.id !== virtualId) return v
@@ -2033,8 +2123,11 @@ export const useStore = create<State>()(
             ]
             return syncMirror(v, links)
           }),
-        })),
-      unlinkVirtual: (virtualId) =>
+        }))
+        get().refreshDelegationShares()
+      },
+      unlinkVirtual: (virtualId) => {
+        if (!canManageEntity(get(), get().virtual(virtualId)?.entityId, 'admin.account.unlink')) return
         set((s) => ({
           virtuals: s.virtuals.map((v) => {
             if (v.id !== virtualId) return v
@@ -2044,15 +2137,20 @@ export const useStore = create<State>()(
             )
             return syncMirror(v, links)
           }),
-        })),
-      blockVirtual: (virtualId, blocked) =>
+        }))
+        get().refreshDelegationShares()
+      },
+      blockVirtual: (virtualId, blocked) => {
+        if (!canManageEntity(get(), get().virtual(virtualId)?.entityId, 'admin.virtual.block')) return
         set((s) => ({
           virtuals: s.virtuals.map((v) =>
             v.id === virtualId
               ? { ...v, status: blocked ? 'blocked' : v.linkedNormalId ? 'active' : 'unlinked' }
               : v,
           ),
-        })),
+        }))
+        get().refreshDelegationShares()
+      },
 
       // ── strategy edition: credentials / receipts / payment / tawkeel / hiring ──
       issueCredential: (input, meta) => {
@@ -2161,13 +2259,84 @@ export const useStore = create<State>()(
         }))
       },
 
+      shareDelegations: (to, selections) => {
+        const state = get()
+        if (state.active?.kind !== 'virtual' || !state.normalId || !state.can('tool.delegationDisplay') || !vacancyAuthorIsActive(state, state.active.virtualId)) return 0
+        const from = state.stamp(state.active)
+        const role = state.virtual(state.active.virtualId)!
+        const directory = new Set(directoryActors(state, from).map(actorKey))
+        const recipients = dedupeRefs(to).filter(ref => directory.has(actorKey(ref)))
+        const grants = shareableDelegations(state, role.id, state.normalId)
+        const records: DelegationShareRecord[] = []
+        const sharedAt = new Date().toISOString()
+        for (const recipient of recipients) for (const selection of selections) {
+          const source = grants.find(grant => grant.key === selection.key)
+          if (!source || !withinWindow(selection.validity, source.validity)) continue
+          if (!selection.validity.open && selection.validity.to! < sharedAt.slice(0, 10)) continue
+          const fingerprint = delegationFingerprint(source)
+          if ([...state.delegationShares, ...records].some(record => actorKey(record.from) === actorKey(from) && record.sourceNormalId === state.normalId &&
+            actorKey(record.to) === actorKey(recipient) && record.sourceKey === source.key && record.status === 'active' &&
+            record.sourceFingerprint === fingerprint && JSON.stringify(record.validity) === JSON.stringify(selection.validity))) continue
+          const senderInfo = accountSnapshot(state, from)
+          const recipientInfo = accountSnapshot(state, recipient)
+          records.push({ id: uid('dshare'), from, to: recipient, sourceVirtualId: role.id, sourceNormalId: state.normalId,
+            sourceKey: source.key, sourceDelegationId: source.delegationId, sourceSubject: source.subject, sharedAt,
+            validity: selection.validity, snapshot: { subject: source.subject, limitText: source.limitText, limitAmount: source.limitAmount,
+              authorizationsRequired: source.authorizationsRequired, validity: selection.validity,
+              organization: state.entity(role.entityId)?.commercialName ?? '', userName: state.currentNormal()?.fullName ?? '',
+              accountAddress: senderInfo.address, recipientName: recipientInfo.name, recipientAddress: recipientInfo.address },
+            sourceFingerprint: fingerprint, status: 'active', history: [] })
+        }
+        if (!records.length) return 0
+        set(s => ({ delegationShares: [...records, ...s.delegationShares] }))
+        for (const record of records) get().sendSystemMessage(record.from, [record.to], L2('Delegation shared', 'تمت مشاركة التفويض'),
+          L2('Details of the authority held by this account. Automated no-reply notice.', 'بيانات الصلاحية الممنوحة لهذا الحساب. إشعار آلي بلا رد.') + '\n\n' + delegationShareBody(record.snapshot, useI18n.getState().lang === 'ar'))
+        return records.length
+      },
+      refreshDelegationShares: () => {
+        const state = get()
+        const changed: DelegationShareRecord[] = []
+        const at = new Date().toISOString()
+        const records = state.delegationShares.map(record => {
+          const grants = shareableDelegations(state, record.sourceVirtualId, record.sourceNormalId)
+          const source = grants.find(grant => grant.key === record.sourceKey) ?? grants.find(grant => record.sourceDelegationId ? grant.delegationId === record.sourceDelegationId : grant.subject === record.sourceSubject)
+          const fingerprint = delegationFingerprint(source)
+          if (record.sourceFingerprint === fingerprint) return record
+          const next: DelegationShareRecord = { ...record, sourceFingerprint: fingerprint,
+            sourceKey: source?.key ?? record.sourceKey, sourceSubject: source?.subject ?? record.sourceSubject,
+            status: source ? 'active' : 'unavailable',
+            snapshot: source ? { ...record.snapshot, subject: source.subject, limitText: source.limitText, limitAmount: source.limitAmount,
+              authorizationsRequired: source.authorizationsRequired, validity: intersectWindows(record.validity, source.validity) } : record.snapshot,
+            history: [...record.history, { at, reason: source ? L2('Authority details changed', 'تغيّرت بيانات الصلاحية') : L2('Authority removed or account no longer active', 'أُلغي التفويض أو لم يعد الحساب نشطًا') }] }
+          changed.push(next)
+          return next
+        })
+        if (!changed.length) return
+        set({ delegationShares: records })
+        // One notice for each recipient/source, even if that authority was previously shared twice.
+        const sent = new Set<string>()
+        for (const record of changed) {
+          const key = actorKey(record.to) + ':' + record.sourceVirtualId + ':' + record.sourceNormalId + ':' + record.sourceKey
+          if (sent.has(key)) continue
+          sent.add(key)
+          get().sendSystemMessage(record.from, [record.to], record.status === 'active' ? L2('Delegation updated', 'تم تحديث التفويض') : L2('Delegation no longer valid', 'لم يعد التفويض ساريًا'),
+            record.history.at(-1)!.reason + '.\n' + L2('This is an automated no-reply notice.', 'هذا إشعار آلي بلا رد.') + '\n\n' + delegationShareBody(record.snapshot, useI18n.getState().lang === 'ar'))
+        }
+      },
       grantTawkeel: (t) => {
-        set((s) => ({ tawkeels: [t, ...s.tawkeels] }))
+        const state = get()
+        if (!state.active || !state.normalId || !t.subject.trim() || actorKey(state.active) !== actorKey(t.grantor) || !state.can('tool.tawkeel') || !validWindow(t.validity) ||
+          (state.active.kind === 'virtual' && !vacancyAuthorIsActive(state, state.active.virtualId)) ||
+          !directoryActors(state, state.active).some(ref => actorKey(ref) === actorKey(t.grantee)) || state.tawkeels.some(existing => existing.id === t.id)) return ''
+        set((s) => ({ tawkeels: [{ ...t, origin: 'grant' }, ...s.tawkeels] }))
+        get().sendSystemMessage(t.grantor, [t.grantee], L2('Tawkeel Granted', 'تم منح التوكيل'),
+          L2('A digital tawkeel has been granted to you. Automated no-reply notice.', 'تم منحك توكيلًا رقميًا. إشعار آلي بلا رد.') + '\n\n' + tawkeelDetailsBody(t, useI18n.getState().lang === 'ar'))
         return t.id
       },
       revokeTawkeel: (id, reason) => {
         const at = new Date().toISOString()
         const t = get().tawkeels.find((x) => x.id === id)
+        if (!t || t.origin === 'delegation-share' || t.status !== 'active' || !get().active || actorKey(get().active!) !== actorKey(t.grantor)) return
         set((s) => ({
           tawkeels: s.tawkeels.map((x) =>
             x.id === id ? { ...x, status: 'revoked', revokedAt: at, audit: [...x.audit, { at, by: x.grantor, action: 'revoked', note: reason }] } : x,
@@ -2176,6 +2345,8 @@ export const useStore = create<State>()(
             ? s.credentials.map((c) => (c.id === t.credentialId ? { ...c, status: 'revoked', revokedAt: at, revokedReason: reason } : c))
             : s.credentials,
         }))
+        for (const recipient of dedupeRefs([t.grantee, ...(t.shownTo ?? [])])) get().sendSystemMessage(t.grantor, [recipient], L2('Tawkeel Revoked', 'تم إلغاء التوكيل'),
+          L2('This tawkeel is no longer valid. Automated no-reply notice.', 'لم يعد هذا التوكيل ساريًا. إشعار آلي بلا رد.') + '\n\n' + tawkeelDetailsBody(t, useI18n.getState().lang === 'ar'))
       },
       exerciseTawkeel: (id) => {
         const at = new Date().toISOString()
@@ -2185,11 +2356,18 @@ export const useStore = create<State>()(
       },
       showTawkeel: (id, to) => {
         const at = new Date().toISOString()
+        const state = get()
+        const tk = state.tawkeels.find(t => t.id === id && t.origin !== 'delegation-share' && t.status === 'active')
+        if (!tk || !state.active || actorKey(state.active) !== actorKey(tk.grantee)) return
+        const directory = new Set(directoryActors(state, state.active).map(actorKey))
+        const allowed = dedupeRefs(to).filter(ref => directory.has(actorKey(ref)) && actorKey(ref) !== actorKey(tk.grantor))
+        const added = allowed.filter(ref => !(tk.shownTo ?? []).some(existing => actorKey(existing) === actorKey(ref)))
+        if (!added.length) return
         set((s) => ({
           tawkeels: s.tawkeels.map((x) => {
             if (x.id !== id) return x
             const seen = new Set((x.shownTo ?? []).map(actorKey))
-            const added = dedupeRefs(to).filter((r) => !seen.has(actorKey(r)))
+            const added = allowed.filter((r) => !seen.has(actorKey(r)))
             if (added.length === 0) return x
             return {
               ...x,
@@ -2198,6 +2376,9 @@ export const useStore = create<State>()(
             }
           }),
         }))
+        for (const recipient of added) get().sendSystemMessage(state.active, [recipient], L2('Delegation Share', 'مشاركة التفويض'),
+          L2('A digital tawkeel granted to me has been shared with you. Automated no-reply notice.', 'تمت مشاركة توكيل رقمي مُنح لي معك. إشعار آلي بلا رد.') + '\n\n' +
+          tawkeelDetailsBody(tk, useI18n.getState().lang === 'ar') + '\n' + L2('Originally granted by: ', 'الجهة المانحة الأصلية: ') + accountSnapshot(state, tk.grantor).name)
       },
       updateTawkeel: (id, patch) =>
         set((s) => ({ tawkeels: s.tawkeels.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
@@ -2249,6 +2430,7 @@ export const useStore = create<State>()(
           linkRequests: [],
           credentials: [],
           tawkeels: [],
+          delegationShares: [],
           follows: [],
           normalId: null,
           active: null,
@@ -2260,7 +2442,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'idgate.app',
-      version: 11,
+      version: 12,
       // v2: notifications gained per-recipient status + private threads.
       // v3: added communicationAreas; groups gained positionNames[] (from single positionName).
       // v4: structure node codes are strings (hierarchical); coerce any legacy numeric codes.
@@ -2337,6 +2519,8 @@ export const useStore = create<State>()(
         if (persisted && from < 10) normalizeData(persisted)
         // v11: Other Note is actionable; historical assessment deadline closures are Not Respond.
         if (persisted && from < 11) normalizeData(persisted)
+        // v12: informational Delegation Share records no longer count as grants.
+        if (persisted && from < 12) normalizeData(persisted)
         return persisted
       },
       // Persist everything; strip attachment preview blobs (dataUrl) before writing so

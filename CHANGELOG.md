@@ -15,6 +15,21 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.7.0 — 2026-12-12
+Concept Notes 13/17–15/17 and free shared-storage recovery.
+
+- Authorization Profile now has five bilingual sections with nested actions, search, bulk selection and scoped create/edit/display permissions. Existing profiles and administrator bootstrap remain compatible.
+- Delegation Share searches Directory accounts only after typing, keeps separate sent/received logs with full details, and sends private no-reply notices when authority changes or ends. Sharing information no longer creates a Digital Tawkeel.
+- Digital Tawkeel includes optional remarks, validity and authorization counts in grants, cards and forwarded details. The grant picker shows only the subject; legacy informational shares are excluded from grant lists without deleting signed audit records.
+
+- Shared data and new WhatsApp thread storage can use a dedicated Neon Free database, removing the suspended Redis database from the active storage path. Existing Redis data is retained.
+- Active devices check only a revision every 30 seconds and download the compressed stored snapshot only when it changes. Hidden and idle tabs stop polling; failed requests back off.
+- Old app tabs are rejected before database access until refreshed, preventing legacy full-state polling from exhausting the replacement database.
+- Writes check the current revision atomically. Independent edits merge; conflicting edits remain local for review. Offline edits persist across reloads and changes made during a write remain queued.
+- Outages show a visible notice with a local backup download. An empty replacement database requires reviewed recovery from an existing device or backup; fresh demo data is never automatically uploaded.
+- IndexedDB stores the sync baseline separately from browser app storage. First-time migration preserves differing local copies for review; storage failures pause sync; unfamiliar collections survive older clients.
+- Added isolated PostgreSQL concurrency/API tests and Chromium/WebKit sync, offline, conflict and recovery checks. No paid plan upgrade or real message sends are required.
+
 ## v1.6.0 — 2026-12-11
 Concept Notes 10/17–12/17: vacancy creation, vacancy search and talent acquisition.
 

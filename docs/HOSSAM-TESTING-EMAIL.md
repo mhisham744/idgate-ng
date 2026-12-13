@@ -1,24 +1,24 @@
-Subject: IDGate — today's updates ready for desktop and mobile testing
+Draft — not sent · December 12, 2026
+
+Subject: IDGate v1.7.0 — authorization and delegation testing
 
 Hi Hossam,
 
-The classic IDGate v1.6.0 release is online: https://idgate-ng.vercel.app/
+Please wait for my confirmation that v1.7.0 is deployed and our shared test data has been restored before starting this round.
 
-Please test it on desktop, iPhone Safari, and Android Chrome using the same link. No installation is needed. If prompted, choose Sign in → Hossam Kamal Fouad → Authenticate. Use the identity switcher (inside the navigation menu on phones) to test both personal and organization roles.
+We’re moving storage to the Neon Free plan without upgrading Upstash. For recovery, use the same browser and device holding your latest data: download a local backup first, then review the saved copy before restoring it for everyone. Please keep that browser’s data intact.
 
-Refresh the page and check v1.6.0 in Settings. Please focus on today's recruitment updates:
+Once confirmed, open https://idgate-ng.vercel.app/ on desktop, iPhone Safari and Android Chrome. No installation is needed. Refresh, check v1.7.0 in Settings, and use the identity switcher to test personal and organization roles.
 
-- Create Vacancy: switch to an organization role, check the message address and new nationality/residence/language fields, then Save.
-- Vacancy Log in Statements: edit → reload → display → Post. Saving should send no alert; posting should send each opted-in candidate/selected Directory account a separate message with the full job details.
-- Find Vacancy: try the new filters, press Run, open a result and apply from a personal account.
-- Talent Acquisition: try multiple filter values and open a result's read-only master data. Confirm private sections and hidden delegation details stay private.
-- Navigation: separate Create/Find/Log screens, Tools directly above Settings, hidden tools removed and Delegation Share renamed.
-- Mobile usability: English/Arabic, light/dark, keyboard open, and no sideways scrolling.
+Please focus on:
 
-Please also spot-check messages, notifications and Excel downloads. Use clearly labelled test data and intended test recipients.
+- **Authorization Profile:** the five sections in organization setup step 3/8, nested actions, search, saving and reopening.
+- **Delegation Share:** recipient search, complete Sent/Received log details, and automatic no-reply updates after amount/count changes, removal or unlinking. Shares should stay out of the Tawkeel grant lists.
+- **Digital Tawkeel:** subject-only selection, optional Remarks, complete received details, and sharing the original information with another Directory contact.
+- **Phones:** English/Arabic, light/dark, keyboard open, and no sideways scrolling.
 
-Optional phone shortcut: Safari Share → Add to Home Screen on iPhone; Chrome menu → Add to Home screen on Android.
+Use a spare test role for removal/unlinking and only intended test recipients. Please also spot-check messages, notifications and recruitment.
 
-For any issue, please send the device/browser, account or role, steps, expected versus actual result, and a screenshot if useful.
+For any issue, send the device/browser, active role, steps, expected versus actual result, and a screenshot if useful.
 
 Thanks!

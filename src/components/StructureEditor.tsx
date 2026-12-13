@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from 'react'
 import { Layers, Plus, Trash2, Pencil, Check, X } from 'lucide-react'
 import { useStore } from '@/store'
+import { canManageEntity } from '@/lib/authorization'
 import { bl } from '@/i18n'
 import { STRUCTURE_LABELS } from '@/data/reference'
 import { STRUCTURE_ROOT_CODE } from '@/types'
@@ -30,6 +31,8 @@ export function StructureEditor({
   const addStructureNode = useStore((s) => s.addStructureNode)
   const removeStructureNode = useStore((s) => s.removeStructureNode)
   const renameStructureNode = useStore((s) => s.renameStructureNode)
+  const mayCreate = useStore(s => canManageEntity(s, entityId, 'admin.structure.create'))
+  const mayEdit = useStore(s => canManageEntity(s, entityId, 'admin.structure.edit'))
 
   const [addParent, setAddParent] = useState<string | null>(null)
   const [text, setText] = useState('')
@@ -49,7 +52,7 @@ export function StructureEditor({
   // Hierarchical code: parent code + a 3-digit segment starting at 100 per sibling
   // (root 10 -> level-1 10100/10101 -> level-2 10100100/10100101 ...).
   const submitAdd = (parentId: string | null, level: number) => {
-    if (!text.trim()) return
+    if (!text.trim() || !mayCreate) return
     const pid = parentId ?? ensureRoot()
     const parent = nodes.find((n) => n.id === pid)
     const parentCode = parent ? parent.code : rootCodeStr // a freshly-ensured root isn't in `nodes` yet
@@ -75,7 +78,7 @@ export function StructureEditor({
   }
 
   const submitRename = () => {
-    if (editId && editText.trim()) renameStructureNode(editId, editText.trim())
+    if (mayEdit && editId && editText.trim()) renameStructureNode(editId, editText.trim())
     setEditId(null)
     setEditText('')
   }
@@ -99,14 +102,14 @@ export function StructureEditor({
             <span className="flex-1 truncate text-xs text-slate-700">
               {n.level === 0 ? bl(STRUCTURE_LABELS[kind], lang) : n.name}
             </span>
-            <button onClick={() => setAddParent(addParent === n.id ? null : n.id)} className="rounded-full p-1 text-slate-400 hover:bg-slate-100" aria-label={L('Add child', 'إضافة فرع')}>
+            {mayCreate && <button onClick={() => setAddParent(addParent === n.id ? null : n.id)} className="rounded-full p-1 text-slate-400 hover:bg-slate-100" aria-label={L('Add child', 'إضافة فرع')}>
               <Plus size={13} />
-            </button>
+            </button>}
             {n.level > 0 && (
               <>
-                <button onClick={() => { setEditId(n.id); setEditText(n.name) }} className="rounded-full p-1 text-slate-400 hover:bg-slate-100" aria-label={L('Rename', 'إعادة تسمية')}>
+                {mayEdit && <button onClick={() => { setEditId(n.id); setEditText(n.name) }} className="rounded-full p-1 text-slate-400 hover:bg-slate-100" aria-label={L('Rename', 'إعادة تسمية')}>
                   <Pencil size={12} />
-                </button>
+                </button>}
                 {canDelete && (
                   <button onClick={() => removeStructureNode(n.id)} className="rounded-full p-1 text-rose-400 hover:bg-rose-50" aria-label={L('Delete', 'حذف')}>
                     <Trash2 size={13} />
@@ -140,7 +143,7 @@ export function StructureEditor({
       ) : (
         roots.map(renderNode)
       )}
-      <div className="flex items-center gap-2 pt-1">
+      {mayCreate && <div className="flex items-center gap-2 pt-1">
         <Input
           value={addParent === null ? text : ''}
           onChange={(e) => { setAddParent(null); setText(e.target.value) }}
@@ -150,7 +153,7 @@ export function StructureEditor({
         <Button size="sm" variant="secondary" onClick={() => submitAdd(null, 1)}>
           <Plus size={14} />
         </Button>
-      </div>
+      </div>}
     </Card>
   )
 }

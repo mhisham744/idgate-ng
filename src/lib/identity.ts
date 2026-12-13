@@ -8,6 +8,7 @@ import type {
   TransactionKey,
   VirtualCharacter,
 } from '@/types'
+import { profilePermission } from '@/data/authorization'
 
 /** Deterministic id generator (no Date.now in hot paths where reproducibility matters). */
 let _seq = 1
@@ -75,7 +76,7 @@ export function mergedPermission(
   key: TransactionKey,
 ): PermissionSet {
   return profiles.reduce<PermissionSet>((acc, p) => {
-    const ps = p.permissions[key]
+    const ps = profilePermission(p, key)
     if (!ps) return acc
     return {
       create: acc.create || ps.create,

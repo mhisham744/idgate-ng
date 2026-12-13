@@ -86,7 +86,7 @@ export function MessageComposer({
   const meKey = actorKey(me)
   const isReply = mode === 'reply' || mode === 'replyAll' || !!draft?.threadId
   const isForward = mode === 'forward'
-  const canDraft = !isForward
+  const canDraft = !isForward && can('msg.save')
   const canSend = can('msg.send') || (isReply && (can('msg.reply') || can('msg.replyAll'))) || (isForward && can('msg.forward'))
 
   // The thread's original subject — fixed for every reply (never "Re: Re: …").
@@ -203,7 +203,7 @@ export function MessageComposer({
 
   const send = () => {
     setTried(true)
-    if (!valid || !canSend) return
+    if (!valid || !canSend || (scheduleTime && !can('msg.schedule'))) return
     const scheduledAt = scheduleTime ? scheduleTime.toISOString() : undefined
     if (isForward && source) {
       forwardMessage({ source, to, cc, bcc, body: body.trim() || undefined, attachments: attachments.length ? attachments : undefined, as: me })
@@ -260,7 +260,7 @@ export function MessageComposer({
                 <button type="button" onClick={() => fileRef.current?.click()} className="mc-icon-btn" aria-label={t('attach')} title={t('attach')}>
                   <Paperclip size={18} />
                 </button>
-                {!isForward && (
+                {!isForward && can('msg.schedule') && (
                   <button
                     type="button"
                     onClick={() => setScheduleOpen((v) => !v)}

@@ -19,6 +19,11 @@ export function GroupsScreen() {
 
   const groups = useStore((s) => s.groups)
   const active = useStore((s) => s.active)
+  const can = useStore((s) => s.can)
+  const canCreate = active?.kind === 'normal' || can('admin.createGroupVirtual')
+  const canDisplay = active?.kind === 'normal' || can('admin.group.display')
+  const canEdit = active?.kind === 'normal' || can('admin.group.edit')
+  const canDelete = active?.kind === 'normal' || can('admin.group.delete')
   const removeGroup = useStore((s) => s.removeGroup)
 
   // Groups this account owns.
@@ -51,7 +56,7 @@ export function GroupsScreen() {
         </p>
       </div>
 
-      <Button full onClick={() => { setEditTarget(null); setFormOpen(true) }}>
+      <Button full disabled={!canCreate} onClick={() => { setEditTarget(null); setFormOpen(true) }}>
         <Plus size={16} className="me-1.5" />
         {t('createGroup')}
       </Button>
@@ -71,6 +76,7 @@ export function GroupsScreen() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
+                    disabled={!canDisplay}
                     onClick={() => setMembersOf(g)}
                     className="flex h-10 w-10 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-teal-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
                     aria-label={L('Members', 'الأعضاء')}
@@ -78,6 +84,7 @@ export function GroupsScreen() {
                     <Users size={15} />
                   </button>
                   <button
+                    disabled={!canEdit}
                     onClick={() => { setEditTarget(g); setFormOpen(true) }}
                     className="flex h-10 w-10 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-gate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-400"
                     aria-label={L('Edit', 'تعديل')}
@@ -85,6 +92,7 @@ export function GroupsScreen() {
                     <Pencil size={15} />
                   </button>
                   <button
+                    disabled={!canDelete}
                     onClick={() => setDeleteTarget(g)}
                     className="flex h-10 w-10 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                     aria-label={L('Delete', 'حذف')}

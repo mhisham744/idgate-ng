@@ -68,6 +68,9 @@ export function Settings() {
   const newsFeed = useStore((s) => s.newsFeed())
   const setNewsFeedEnabled = useStore((s) => s.setNewsFeedEnabled)
   const setNewsFeedScope = useStore((s) => s.setNewsFeedScope)
+  const canContact = useStore((s) => s.can('tool.contactRequest'))
+  const canNews = useStore((s) => s.can('settings.news'))
+  const canUnifiedInbox = useStore((s) => s.can('settings.unifiedInbox'))
   const resolve = useResolveActor()
   const [switcherOpen, setSwitcherOpen] = useState(false)
 
@@ -112,6 +115,7 @@ export function Settings() {
   }, [normals, virtuals, meKey, contactRequests, contactQuery, resolve])
 
   const openSheet = (which: 'contact') => {
+    if (!canContact) return
     setContactQuery('')
     setContactSent(false)
     setSheet(which)
@@ -183,7 +187,9 @@ export function Settings() {
           leading={<UserPlus size={20} className="text-gate-600" />}
           title={t('contactRequest')}
           trailing={Chevron}
-          onClick={() => openSheet('contact')}
+          onClick={canContact ? () => openSheet('contact') : undefined}
+          subtitle={!canContact ? L('Not authorized for this account', 'غير مصرح لهذا الحساب') : undefined}
+          className={!canContact ? 'opacity-60' : undefined}
         />
         <Row
           leading={<Users size={20} className="text-gate-600" />}
@@ -265,7 +271,7 @@ export function Settings() {
                 <Inbox size={18} className="shrink-0 text-slate-400" />
                 {t('unifiedInbox')}
               </div>
-              <Toggle checked={inboxScope === 'unified'} onChange={(v) => setInboxScope(v ? 'unified' : 'active')} label={t('unifiedInbox')} />
+              <fieldset disabled={!canUnifiedInbox} className={!canUnifiedInbox ? 'opacity-50' : undefined}><Toggle checked={inboxScope === 'unified'} onChange={(v) => setInboxScope(v ? 'unified' : 'active')} label={t('unifiedInbox')} /></fieldset>
             </div>
             <p className="mt-1 text-[11px] leading-snug text-slate-400 text-start">
               {L(
@@ -302,13 +308,13 @@ export function Settings() {
                 <Newspaper size={18} className="shrink-0 text-slate-400" />
                 {t('bizNewsSource')}
               </div>
-              <Toggle checked={newsFeed.enabled} onChange={setNewsFeedEnabled} label={t('bizNewsSource')} />
+              <fieldset disabled={!canNews} className={!canNews ? 'opacity-50' : undefined}><Toggle checked={newsFeed.enabled} onChange={setNewsFeedEnabled} label={t('bizNewsSource')} /></fieldset>
             </div>
             <p className="mt-1 text-[11px] leading-snug text-slate-400 text-start">{t('businessNewsDesc')}</p>
-            <div className="mt-2.5 flex flex-wrap gap-2" aria-disabled={!newsFeed.enabled}>
+            <fieldset className={"mt-2.5 flex flex-wrap gap-2" + (!newsFeed.enabled || !canNews ? ' opacity-50' : '')} disabled={!newsFeed.enabled || !canNews}>
               <Chip active={newsFeed.scope === 'auto'} onClick={() => setNewsFeedScope('auto')}>{t('newsScopeAuto')}</Chip>
               <Chip active={newsFeed.scope === 'all'} onClick={() => setNewsFeedScope('all')}>{t('newsScopeAll')}</Chip>
-            </div>
+            </fieldset>
           </div>
 
           {([
@@ -446,7 +452,9 @@ export function Settings() {
                       <Button
                         size="sm"
                         variant="secondary"
+                        disabled={!canContact}
                         onClick={() => {
+                          if (!canContact) return
                           sendContactRequest(o.ref)
                           setContactSent(true)
                         }}

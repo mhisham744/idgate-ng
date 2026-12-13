@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useStore } from '@/store'
+import { canManageEntity } from '@/lib/authorization'
 import { useLang, bl } from '@/i18n'
 import { STRUCTURE_LABELS } from '@/data/reference'
 import type { StructureKind } from '@/types'
@@ -33,6 +34,7 @@ export function VirtualEntityForm({
   const addVirtual = useStore((s) => s.addVirtual)
   const updateVirtual = useStore((s) => s.updateVirtual)
   const existing = useStore((s) => (virtualId ? s.virtuals.find((v) => v.id === virtualId) : undefined))
+  const authorized = useStore(s => canManageEntity(s, entityId, virtualId ? 'admin.virtual.edit' : 'admin.createVirtualAccount'))
 
   const positions = useMemo(() => positionsAll.filter((p) => p.entityId === entityId), [positionsAll, entityId])
   const profiles = useMemo(() => profilesAll.filter((p) => p.entityId === entityId), [profilesAll, entityId])
@@ -43,6 +45,7 @@ export function VirtualEntityForm({
   const [nodes, setNodes] = useState<Partial<Record<StructureKind, string>>>(() => ({ ...(existing?.structure ?? {}) }))
 
   const save = () => {
+    if (!authorized) return
     const pos = positions.find((p) => p.id === posId)
     if (!pos) return
     const structure = {
@@ -126,7 +129,7 @@ export function VirtualEntityForm({
           </Field>
         )
       })}
-      <Button full variant="secondary" disabled={!posId || !profId} onClick={save}>
+      <Button full variant="secondary" disabled={!posId || !profId || !authorized} onClick={save}>
         {virtualId ? t('save') : <><Plus size={14} /> {t('addVirtualEntity')}</>}
       </Button>
     </div>

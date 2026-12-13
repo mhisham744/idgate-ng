@@ -10,7 +10,8 @@ import { useResolveActor, ActorLine } from '@/components/identity'
 import { RecipientPicker } from '@/components/RecipientPicker'
 import { useDirectory } from '@/lib/userScope'
 import { credentialPayload, hashObject, makeSerial, simulatedSignature, tawkeelPayload } from '@/lib/crypto'
-import { Badge, Button, Card, Chip, EmptyState, Field, Input, Modal, Sheet, Toggle } from '@/ui/primitives'
+import { formatValidity, tawkeelDetailsBody, validWindow } from '@/lib/delegationShares'
+import { Badge, Button, Card, Chip, EmptyState, Field, Input, Textarea, Modal, Sheet, Toggle } from '@/ui/primitives'
 
 export function Tawkeel() {
   const navigate = useNavigate()
@@ -20,7 +21,6 @@ export function Tawkeel() {
   const tawkeelsGrantedBy = useStore((s) => s.tawkeelsGrantedBy)
   const tawkeelsGrantedTo = useStore((s) => s.tawkeelsGrantedTo)
   const revokeTawkeel = useStore((s) => s.revokeTawkeel)
-  const sendSystemMessage = useStore((s) => s.sendSystemMessage)
   const resolve = useResolveActor()
   // Subscribe to the tawkeels array so grant/revoke/show re-run the memos below.
   const tawkeels = useStore((s) => s.tawkeels)
@@ -34,23 +34,8 @@ export function Tawkeel() {
   const received = useMemo(() => (active ? tawkeelsGrantedTo(active as ActorRef) : []), [active, tawkeelsGrantedTo, tawkeels])
   const list = tab === 'by' ? granted : received
 
-  // Revoke (grantor side) → no-reply notices to the grantee and to anyone the
-  // grantee had shown the tawkeel to.
-  const revoke = (tk: TawkeelT) => {
-    revokeTawkeel(tk.id)
-    if (!active) return
-    const grantor = active as ActorRef
-    const body = `${L('A tawkeel granted to you is no longer valid.', 'لم يعد التوكيل الممنوح لك ساريًا.')}\n${L('Subject', 'الموضوع')}: ${tk.subject}`
-    sendSystemMessage(grantor, [tk.grantee], L('Tawkeel Revoked', 'تم إلغاء التوكيل'), body)
-    if (tk.shownTo && tk.shownTo.length > 0) {
-      sendSystemMessage(
-        grantor,
-        tk.shownTo,
-        L('Delegation Revoked', 'تم إلغاء التفويض'),
-        `${L('A delegation that was shown to you is no longer valid.', 'لم يعد التفويض الذي عُرض عليك ساريًا.')}\n${L('Subject', 'الموضوع')}: ${tk.subject}`,
-      )
-    }
-  }
+  const revoke = (tk: TawkeelT) => revokeTawkeel(tk.id)
+  useEffect(() => { setGrantOpen(false); setAuditOf(null); setShowOf(null) }, [active?.kind, active && actorKey(active)])
 
   return (
     <div className="space-y-4 p-4 pb-10">
@@ -64,7 +49,7 @@ export function Tawkeel() {
         <p className="mt-0.5 text-sm text-slate-500">{t('tawkeelDesc')}</p>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Chip active={tab === 'by'} onClick={() => setTab('by')}>{t('grantedByMe')} · {granted.length}</Chip>
         <Chip active={tab === 'to'} onClick={() => setTab('to')}>{t('grantedToMe')} · {received.length}</Chip>
       </div>
@@ -155,11 +140,16 @@ function TawkeelCard({
     <Card className="space-y-3 p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm font-bold text-slate-800">{tk.subject}</div>
+          <div className="text-sm font-bold text-slate-800 [overflow-wrap:anywhere]">{tk.subject}</div>
           {tk.limitText && <div className="text-xs text-slate-500">{t('limit')}: {tk.limitText}</div>}
         </div>
         <Badge tone={STATUS_TONE[tk.status]} className="shrink-0">{bl(TAWKEEL_STATUS_LABELS[tk.status], lang)}</Badge>
       </div>
+      <dl className="space-y-2 text-xs">
+        <div><dt className="text-slate-500">{L('Validity', 'الصلاحية')}</dt><dd className="mt-0.5 text-slate-700"><bdi dir={tk.validity.open ? undefined : 'ltr'}>{formatValidity(tk.validity, isRtl)}</bdi></dd></div>
+        <div><dt className="text-slate-500">{L('Number of authorizations', 'عدد التفويضات')}</dt><dd className="mt-0.5 text-slate-700">{tk.authorizationsRequired ?? L('Not specified', 'غير محدد')}</dd></div>
+        <div><dt className="text-slate-500">{L('Remarks', 'ملاحظات')}</dt><dd className="mt-0.5 whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]">{tk.remarks || L('Not specified', 'غير محدد')}</dd></div>
+      </dl>
       <div className="rounded-2xl bg-slate-50 p-2.5">
         <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
           {side === 'by' ? t('grantee') : t('grantor')}
@@ -202,13 +192,13 @@ function GrantTawkeelSheet({ open, onClose }: { open: boolean; onClose: () => vo
   const delegations = useStore((s) => s.delegations)
   const grantTawkeel = useStore((s) => s.grantTawkeel)
   const issueCredential = useStore((s) => s.issueCredential)
-  const sendSystemMessage = useStore((s) => s.sendSystemMessage)
   const resolve = useResolveActor()
   const dir = useDirectory()
 
   const [refs, setRefs] = useState<ActorRef[]>([])
   const [delId, setDelId] = useState('')
   const [subject, setSubject] = useState('')
+  const [remarks, setRemarks] = useState('')
   const [validity, setValidity] = useState<Validity>({ open: true })
   const [busy, setBusy] = useState(false)
 
@@ -226,12 +216,12 @@ function GrantTawkeelSheet({ open, onClose }: { open: boolean; onClose: () => vo
   // Subject is driven by the chosen delegation; free text only when there are none.
   const effectiveSubject = selectedDel ? selectedDel.subject : subject.trim()
   const grantee = refs[0]
-  const canSubmit = !!grantee && !!effectiveSubject && (hasDelegations ? !!selectedDel : true) && !busy
+  const canSubmit = !!grantee && !!effectiveSubject && (hasDelegations ? !!selectedDel : true) && validWindow(validity) && useStore.getState().can('tool.tawkeel') && !busy
 
   const fmtVal = (v: Validity) => (v.open ? L('Open-ended', 'مفتوحة') : `${v.from || '—'} → ${v.to || '—'}`)
 
   const reset = () => {
-    setRefs([]); setDelId(''); setSubject(''); setValidity({ open: true })
+    setRefs([]); setDelId(''); setSubject(''); setRemarks(''); setValidity({ open: true })
   }
 
   // Reset the form whenever the sheet is dismissed (the component stays mounted),
@@ -245,14 +235,16 @@ function GrantTawkeelSheet({ open, onClose }: { open: boolean; onClose: () => vo
     if (!grantee || !active || !canSubmit || busy) return
     setBusy(true)
     try {
-      const grantor = active as ActorRef
+      const grantor = useStore.getState().stamp(active as ActorRef)
+      const normalId = useStore.getState().normalId
       const serial = makeSerial('TWK', Date.now() % 1_000_000)
       const grantedAt = new Date().toISOString()
       const limitAmount = selectedDel?.limitAmount
       const limitText = selectedDel ? (selectedDel.limitAmount != null ? String(selectedDel.limitAmount) : selectedDel.limit || undefined) : undefined
       const base = {
         id: uid('twk'), serial, grantor, grantee, subject: effectiveSubject,
-        scopeEntityId: activeVirtual?.entityId, limitText, limitAmount, validity, grantedAt,
+        scopeEntityId: activeVirtual?.entityId, sourceDelegationId: selectedDel?.id, limitText, limitAmount,
+        authorizationsRequired: selectedDel?.authorizationsRequired, remarks: remarks.trim() || undefined, validity, grantedAt,
       }
       const hash = await hashObject(tawkeelPayload(base as any))
       const signature = await simulatedSignature(hash, actorKey(grantor))
@@ -263,38 +255,24 @@ function GrantTawkeelSheet({ open, onClose }: { open: boolean; onClose: () => vo
         { label: L('Subject', 'الموضوع'), value: effectiveSubject },
         ...(limitText ? [{ label: L('Max. amount', 'أقصى مبلغ'), value: limitText }] : []),
         { label: L('Validity', 'الصلاحية'), value: fmtVal(validity) },
+        { label: L('Number of authorizations', 'عدد التفويضات'), value: selectedDel?.authorizationsRequired?.toString() ?? L('Not specified', 'غير محدد') },
+        { label: L('Remarks', 'ملاحظات'), value: remarks.trim() || L('Not specified', 'غير محدد') },
       ]
       const credTitle = `${t('tawkeel')} — ${effectiveSubject}`
       const credPayload = credentialPayload({ serial: credSerial, credType: 'tawkeel', issuer: grantor, holder: grantee, title: credTitle, claims: credClaims, issuedAt: grantedAt, validity } as any)
       const credHash = await hashObject(credPayload)
       const credSig = await simulatedSignature(credHash, actorKey(grantor))
+      const current = useStore.getState()
+      if (current.normalId !== normalId || !current.active || actorKey(current.active) !== actorKey(grantor)) return
+      const tk: TawkeelT = { ...base, status: 'active', hash, signature,
+        audit: [{ at: grantedAt, by: grantor, action: 'granted' }] }
+      if (!grantTawkeel(tk)) return
       const credId = issueCredential(
         { credType: 'tawkeel', holder: grantee, title: credTitle, claims: credClaims, validity, sourceKind: 'tawkeel', sourceId: base.id },
         { serial: credSerial, hash: credHash, signature: credSig, issuedAt: grantedAt },
       )
+      if (credId) useStore.getState().updateTawkeel(tk.id, { credentialId: credId })
 
-      const tk: TawkeelT = {
-        ...base,
-        status: 'active',
-        hash,
-        signature,
-        credentialId: credId || undefined,
-        audit: [{ at: grantedAt, by: grantor, action: 'granted' }],
-      }
-      grantTawkeel(tk)
-
-      // No-reply notice to the grantee.
-      sendSystemMessage(
-        grantor,
-        [grantee],
-        L('Tawkeel Granted', 'تم منح التوكيل'),
-        [
-          L('A digital tawkeel has been granted to you.', 'تم منحك توكيلًا رقميًا.'),
-          `${L('Subject', 'الموضوع')}: ${effectiveSubject}`,
-          ...(limitText ? [`${L('Max. amount', 'أقصى مبلغ')}: ${limitText}`] : []),
-          `${L('Validity', 'الصلاحية')}: ${fmtVal(validity)}`,
-        ].join('\n'),
-      )
       onClose()
       reset()
     } finally {
@@ -336,7 +314,6 @@ function GrantTawkeelSheet({ open, onClose }: { open: boolean; onClose: () => vo
               {entDelegations.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.subject}
-                  {d.limitAmount != null ? ` — ${L('max', 'أقصى')} ${d.limitAmount.toLocaleString()}` : ''}
                 </option>
               ))}
             </select>
@@ -362,11 +339,13 @@ function GrantTawkeelSheet({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
           {!validity.open && (
             <div className="grid grid-cols-2 gap-2">
-              <Input type="date" value={validity.from ?? ''} onChange={(e) => setValidity((v) => ({ ...v, open: false, from: e.target.value }))} />
-              <Input type="date" value={validity.to ?? ''} onChange={(e) => setValidity((v) => ({ ...v, open: false, to: e.target.value }))} />
+              <Field label={L('Valid from', 'ساري من')}><Input type="date" value={validity.from ?? ''} onChange={(e) => setValidity((v) => ({ ...v, open: false, from: e.target.value }))} /></Field>
+              <Field label={L('Valid until', 'ساري حتى')}><Input type="date" value={validity.to ?? ''} onChange={(e) => setValidity((v) => ({ ...v, open: false, to: e.target.value }))} /></Field>
             </div>
           )}
         </div>
+        <Field label={L('Remarks', 'ملاحظات')} hint={t('optional')}><Textarea rows={3} value={remarks} onChange={event => setRemarks(event.target.value)} /></Field>
+        {!validWindow(validity) && <p role="alert" className="text-xs text-rose-600">{L('Choose a valid From and To date.', 'اختر تاريخ بداية ونهاية صحيحين.')}</p>}
         <p className="pt-1 text-[11px] text-slate-400">{t('signatureSimulated')}</p>
       </div>
     </Sheet>
@@ -379,7 +358,6 @@ function ShowTawkeelSheet({ tk, onClose }: { tk: TawkeelT | null; onClose: () =>
   const L = (en: string, ar: string) => (isRtl ? ar : en)
   const active = useStore((s) => s.active)
   const showTawkeel = useStore((s) => s.showTawkeel)
-  const sendSystemMessage = useStore((s) => s.sendSystemMessage)
   const resolve = useResolveActor()
   const dir = useDirectory()
 
@@ -398,18 +376,7 @@ function ShowTawkeelSheet({ tk, onClose }: { tk: TawkeelT | null; onClose: () =>
     if (!tk || !active || refs.length === 0 || busy) return
     setBusy(true)
     try {
-      const me = active as ActorRef
       showTawkeel(tk.id, refs)
-      sendSystemMessage(
-        me,
-        refs,
-        L('Delegation Share', 'مشاركة التفويض'),
-        [
-          L('A delegation granted to me has been shown to you.', 'تم عرض تفويض مُمنوح لي عليك.'),
-          `${L('Subject', 'الموضوع')}: ${tk.subject}`,
-          `${L('Originally granted by', 'الجهة المانحة الأصلية')}: ${resolve(tk.grantor).displayName}`,
-        ].join('\n'),
-      )
       close()
     } finally {
       setBusy(false)
@@ -426,7 +393,7 @@ function ShowTawkeelSheet({ tk, onClose }: { tk: TawkeelT | null; onClose: () =>
       <div className="space-y-3">
         {tk && (
           <div className="rounded-2xl bg-slate-50 p-3 text-xs text-slate-600">
-            <div className="font-semibold text-slate-700">{tk.subject}</div>
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{tawkeelDetailsBody(tk, isRtl)}</p>
             <div>{L('Granted by', 'مُنح بواسطة')}: {resolve(tk.grantor).displayName}</div>
           </div>
         )}

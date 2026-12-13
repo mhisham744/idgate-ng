@@ -1,283 +1,101 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ShieldCheck, Search, Check, Send, ScrollText } from 'lucide-react'
+import { ChevronLeft, ShieldCheck, Check, Send, ScrollText, ArrowUpRight } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
-import { actorKey, uid } from '@/lib/identity'
+import { actorKey, formatDate } from '@/lib/identity'
 import { useResolveActor } from '@/components/identity'
+import { RecipientPicker } from '@/components/RecipientPicker'
 import { useDirectory } from '@/lib/userScope'
-import { credentialPayload, hashObject, makeSerial, simulatedSignature, tawkeelPayload } from '@/lib/crypto'
-import { Button, Card, Field, Input, EmptyState, Badge, cx } from '@/ui/primitives'
-import type { ActorRef, Tawkeel, Validity } from '@/types'
+import { formatValidity, shareableDelegations, withinWindow } from '@/lib/delegationShares'
+import { Button, Card, Input, Field, EmptyState, Badge, Sheet, cx } from '@/ui/primitives'
+import type { ActorRef, Validity } from '@/types'
 
-/**
- * Delegation Show — a virtual account sends one or more of its organization's
- * delegations to a recipient IN ITS DIRECTORY as signed digital tawkeels. Each
- * selected delegation carries its own validity. On Send, a "no-reply" system
- * message titled "Granted Delegation" is delivered to the recipient, and the
- * grant is recorded in the Log. (Per-account independent; recipients are limited
- * to the acting account's directory.)
- */
+/** Share existing authority as information, with an independent log. */
 export function DelegationShow() {
   const nav = useNavigate()
-  const { t, isRtl } = useLang()
-  const L = (en: string, ar: string) => (isRtl ? ar : en)
-
-  const active = useStore((s) => s.active)
-  const normals = useStore((s) => s.normals)
-  const delegations = useStore((s) => s.delegations)
-  const virtual = useStore((s) => s.virtual)
-  const sendSystemMessage = useStore((s) => s.sendSystemMessage)
-  const grantTawkeel = useStore((s) => s.grantTawkeel)
-  const issueCredential = useStore((s) => s.issueCredential)
-  const tawkeelsGrantedBy = useStore((s) => s.tawkeelsGrantedBy)
+  const { t, lang, isRtl } = useLang()
+  const L = (en: string, ar: string) => isRtl ? ar : en
+  const state = useStore()
+  const { active, normalId, delegationShares, shareDelegations } = state
   const resolve = useResolveActor()
   const dir = useDirectory()
-
-  const activeVirtual = active?.kind === 'virtual' ? virtual(active.virtualId) : undefined
-  const entDelegations = activeVirtual ? delegations.filter((d) => d.entityId === activeVirtual.entityId) : []
-  const log = active ? tawkeelsGrantedBy(active as ActorRef) : []
-
-  const [query, setQuery] = useState('')
-  const [target, setTarget] = useState<ActorRef | null>(null)
-  const [validated, setValidated] = useState(false)
-  // Selected delegations → each with its own validity.
-  const [sel, setSel] = useState<Record<string, Validity>>({})
-  const [busy, setBusy] = useState(false)
-  const [justSent, setJustSent] = useState(false)
-
-  const q = query.trim().toLowerCase()
-  // Recipients are limited to THIS account's directory (per-account independence).
-  const candidates = useMemo<ActorRef[]>(() => {
-    return dir.people.filter((r) => {
-      if (!q) return true
-      const info = resolve(r)
-      const n = normals.find((x) => r.kind === 'normal' && x.id === r.normalId)
-      return (
-        info.displayName.toLowerCase().includes(q) ||
-        (n?.internalCode ?? '').toLowerCase().includes(q) ||
-        (n?.contacts.mobile ?? '').replace(/\s+/g, '').includes(q.replace(/\s+/g, ''))
-      )
-    })
-  }, [dir.people, q, resolve, normals])
-
-  const fmtVal = (v: Validity) => (v.open ? L('Open', 'مفتوح') : `${v.from || '—'} → ${v.to || '—'}`)
-  const toggleDel = (id: string) =>
-    setSel((s) => {
-      if (id in s) {
-        const next = { ...s }
-        delete next[id]
-        return next
-      }
-      return { ...s, [id]: { open: true } }
-    })
-  const setDelValidity = (id: string, v: Validity) => setSel((s) => ({ ...s, [id]: v }))
-
-  const selectedIds = Object.keys(sel)
-
-  const send = async () => {
-    if (!active || !target || selectedIds.length === 0 || busy) return
-    setBusy(true)
-    try {
-      const grantor = active as ActorRef
-      const lines: string[] = [L('Delegation of Authority Granted to me:', 'تفويض صلاحية مُمنوح لي:')]
-      for (let i = 0; i < selectedIds.length; i++) {
-        const delId = selectedIds[i]
-        const d = entDelegations.find((x) => x.id === delId)
-        if (!d) continue
-        const validity = sel[delId]
-        const limitStr = d.limitAmount != null ? String(d.limitAmount) : d.limit || '—'
-        const grantedAt = new Date().toISOString()
-        // Offset the sequence by the loop index so N artifacts minted in the
-        // same millisecond get distinct, verifiable serials (verify-by-serial).
-        const seq = (Date.now() % 1_000_000) + i
-        const serial = makeSerial('TWK', seq)
-        const base = {
-          id: uid('twk'), serial, grantor, grantee: target, subject: d.subject,
-          scopeEntityId: activeVirtual!.entityId, limitText: d.limit || undefined, limitAmount: d.limitAmount,
-          validity, grantedAt,
-        }
-        const hash = await hashObject(tawkeelPayload(base as any))
-        const signature = await simulatedSignature(hash, actorKey(grantor))
-        const credSerial = makeSerial('CRD', seq, 'twk')
-        const credClaims = [
-          { label: L('Subject', 'الموضوع'), value: d.subject },
-          { label: L('Limit', 'الحد'), value: limitStr },
-          { label: L('Validity', 'الصلاحية'), value: fmtVal(validity) },
-        ]
-        const credTitle = `${t('tawkeel')} — ${d.subject}`
-        const credPayload = credentialPayload({ serial: credSerial, credType: 'tawkeel', issuer: grantor, holder: target, title: credTitle, claims: credClaims, issuedAt: grantedAt, validity } as any)
-        const credHash = await hashObject(credPayload)
-        const credSig = await simulatedSignature(credHash, actorKey(grantor))
-        const credId = issueCredential(
-          { credType: 'tawkeel', holder: target, title: credTitle, claims: credClaims, validity, sourceKind: 'tawkeel', sourceId: base.id },
-          { serial: credSerial, hash: credHash, signature: credSig, issuedAt: grantedAt },
-        )
-        const tk: Tawkeel = { ...base, status: 'active', hash, signature, credentialId: credId || undefined, audit: [{ at: grantedAt, by: grantor, action: 'granted' }] }
-        grantTawkeel(tk)
-        lines.push(
-          '',
-          `${L('Subject', 'الموضوع')}: ${d.subject}`,
-          `${L('Maximum Amount', 'أقصى مبلغ')}: ${limitStr}`,
-          `${L('Number of Authority', 'عدد التفويضات')}: ${d.authorizationsRequired ?? '—'}`,
-          `${L('Validity', 'الصلاحية')}: ${fmtVal(validity)}`,
-        )
-      }
-      // One "no-reply" system notice to the recipient, titled "Granted Delegation".
-      sendSystemMessage(grantor, [target], L('Granted Delegation', 'تفويض ممنوح'), lines.join('\n'))
-      // Reset — no confirmation step is shown.
-      setSel({})
-      setTarget(null)
-      setValidated(false)
-      setJustSent(true)
-    } finally {
-      setBusy(false)
-    }
+  const activeKey = active ? actorKey(active) : ''
+  const activeVirtual = active?.kind === 'virtual' ? state.virtual(active.virtualId) : undefined
+  const grants = activeVirtual && normalId ? shareableDelegations(state, activeVirtual.id, normalId) : []
+  const [refs, setRefs] = useState<ActorRef[]>([])
+  const [selected, setSelected] = useState<Record<string, Validity>>({})
+  const [tab, setTab] = useState<'sent' | 'received'>('sent')
+  const [viewId, setViewId] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState('')
+  const [error, setError] = useState('')
+  const openingPointer = useRef<{ x: number; y: number; time: number }>()
+  const log = delegationShares.filter(record => actorKey(tab === 'sent' ? record.from : record.to) === activeKey)
+  const viewed = log.find(record => record.id === viewId)
+  const validSelection = Object.entries(selected).length > 0 && Object.entries(selected).every(([key, validity]) => {
+    const grant = grants.find(item => item.key === key)
+    return !!grant && withinWindow(validity, grant.validity)
+  })
+  useEffect(() => { setRefs([]); setSelected({}); setViewId(null); setFeedback(''); setError('') }, [activeKey, normalId])
+  const toggle = (key: string, validity: Validity) => setSelected(current => {
+    if (!(key in current)) return { ...current, [key]: validity }
+    const next = { ...current }; delete next[key]; return next
+  })
+  const send = () => {
+    const sent = shareDelegations(refs, Object.entries(selected).map(([key, validity]) => ({ key, validity })))
+    if (!sent) { setError(L('Already shared, or the selected authority or recipient is no longer available.', 'تمت المشاركة بالفعل، أو لم يعد التفويض أو المستلم المحدد متاحًا.')); return }
+    setFeedback(L('Shared. Each recipient received a private no-reply notice.', 'تمت المشاركة. تلقى كل مستلم إشعارًا خاصًا بلا رد.'))
+    setError(''); setRefs([]); setSelected({}); setTab('sent')
   }
-
-  return (
-    <div className="p-4 space-y-4 pb-8">
-      <button onClick={() => nav('/settings')} className="flex items-center gap-1 text-sm font-medium text-slate-500">
-        <ChevronLeft size={18} className={isRtl ? 'rotate-180' : ''} />
-        {t('settings')}
-      </button>
-
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <ShieldCheck size={18} className="text-gate-600" />
-          <h1 className="text-xl font-bold text-slate-800">{L('Delegation Share', 'مشاركة التفويض')}</h1>
-        </div>
-        <p className="text-sm text-slate-500">
-          {L('Send delegations from your directory as signed digital tawkeels. Each selected delegation has its own validity.', 'أرسل تفويضات من دليلك كتوكيلات رقمية موقّعة. لكل تفويض محدد صلاحيته الخاصة.')}
-        </p>
-      </div>
-
-      {justSent && (
-        <div className="rounded-2xl bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700">
-          {L('Sent — a "Granted Delegation" notice was delivered to the recipient.', 'تم الإرسال — وصل إشعار "تفويض ممنوح" إلى المستلم.')}
-        </div>
-      )}
-
-      {!activeVirtual ? (
-        <EmptyState icon={<ShieldCheck size={28} />} title={L('Switch to a virtual account to share a delegation.', 'بدّل إلى حساب افتراضي لمشاركة تفويض.')} />
-      ) : (
-        <Card className="p-4 space-y-3">
-          {!validated ? (
-            <>
-              <Field label={L('Find recipient (your directory only)', 'ابحث عن مستلم (من دليلك فقط)')}>
-                <div className="relative">
-                  <Search size={16} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={L('Search…', 'بحث…')} className="ps-9" />
-                </div>
-              </Field>
-              {candidates.length === 0 ? (
-                <p className="py-3 text-center text-xs text-slate-400">{L('No one in your directory to send to.', 'لا أحد في دليلك للإرسال إليه.')}</p>
-              ) : (
-                <div className="max-h-64 space-y-1.5 overflow-y-auto thin-scroll pe-0.5">
-                  {candidates.map((r) => {
-                    const key = r.kind === 'virtual' ? `v:${r.virtualId}` : `n:${r.normalId}`
-                    const sl = target && actorKey(target) === actorKey(r)
-                    const info = resolve(r)
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setTarget(r)}
-                        className={cx('flex w-full items-center gap-2.5 rounded-2xl border p-2.5 text-start transition', sl ? 'border-gate-400 bg-gate-50' : 'border-slate-100 bg-white hover:bg-slate-50')}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-medium text-slate-800">{info.displayName}</div>
-                          <div className="truncate font-address text-[10px] text-slate-400" dir="ltr">{info.address}</div>
-                        </div>
-                        {sl && <Check size={16} className="shrink-0 text-gate-600" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              <Button full disabled={!target} onClick={() => { setValidated(true); setJustSent(false) }}>
-                {L('Validate recipient', 'التحقق من المستلم')}
-              </Button>
-            </>
-          ) : (
-            <>
-              <div className="rounded-2xl bg-slate-50 p-3">
-                <div className="text-xs text-slate-500">{L('Recipient', 'المستلم')}</div>
-                <div className="text-sm font-semibold text-slate-800">{target && resolve(target).displayName}</div>
-                <div className="font-address text-[11px] text-gate-700" dir="ltr">{target && resolve(target).address}</div>
-                <button onClick={() => setValidated(false)} className="mt-1 text-[11px] font-medium text-gate-600">{L('Change', 'تغيير')}</button>
+  return <div className="cw-page min-w-0 space-y-5 pb-8">
+    <Button variant="ghost" size="sm" onClick={() => nav('/settings')}><ChevronLeft size={18} className={isRtl ? 'rotate-180' : ''} />{t('settings')}</Button>
+    <header className="cw-page-heading"><div><p className="cw-eyebrow">{L('AUTHORITY & TRUST', 'الصلاحية والثقة')}</p><h1>{L('Delegation Share', 'مشاركة التفويض')}</h1><p>{L('Share the authority held by this account with people in your Directory.', 'شارك الصلاحية الممنوحة لهذا الحساب مع الأشخاص في دليلك.')}</p></div></header>
+    {feedback && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{feedback}</p>}
+    {!activeVirtual ? <Card className="p-4 text-sm text-slate-500">{L('Use a virtual account to share its authority. Received shares are available in the log below.', 'استخدم حسابًا افتراضيًا لمشاركة صلاحيته. المشاركات المستلمة متاحة في السجل أدناه.')}</Card> : <Card className="min-w-0 space-y-5 p-4 sm:p-5">
+      <RecipientPicker key={activeKey + ':' + feedback} label={L('Find recipient', 'ابحث عن مستلم')} required options={dir.people} groups={[]} refs={refs} groupIds={[]} onChangeRefs={setRefs} onChangeGroupIds={() => {}} resolveName={ref => resolve(ref).displayName} resolveLabel={ref => resolve(ref).displayName + ' · ' + resolve(ref).address} placeholder={L('Type a name or address from your Directory…', 'اكتب اسمًا أو عنوانًا من دليلك…')} isRtl={isRtl} />
+      <div className="space-y-3"><h2 className="text-sm font-semibold text-slate-800">{L('Select delegations', 'اختر التفويضات')}</h2>
+        {!grants.length && <p className="text-sm text-slate-500">{L('This account has no active delegated authority to share.', 'لا توجد صلاحيات مفوّضة نشطة لهذا الحساب لمشاركتها.')}</p>}
+        {grants.map(grant => {
+          const on = grant.key in selected
+          const validity = selected[grant.key] ?? grant.validity
+          return <div key={grant.key} className={cx('min-w-0 rounded-xl border p-3', on ? 'border-gate-300 bg-gate-50/40' : 'border-slate-200')}>
+            <button type="button" aria-pressed={on} onClick={() => toggle(grant.key, grant.validity)} className="flex min-h-11 w-full items-center gap-3 text-start">
+              <span className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded border', on ? 'border-gate-600 bg-gate-600 text-light' : 'border-slate-300')}>{on && <Check size={14} />}</span>
+              <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{grant.subject}</span><span className="mt-1 block text-xs text-slate-500 [overflow-wrap:anywhere]">{L('Maximum amount', 'أقصى مبلغ')}: {grant.limitAmount?.toLocaleString() ?? grant.limitText ?? '—'} · {L('Authorizations', 'عدد التفويضات')}: {grant.authorizationsRequired ?? '—'}</span></span>
+            </button>
+            {on && <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+              <p className="text-xs text-slate-500">{L('Validity', 'الصلاحية')}: {formatValidity(grant.validity, isRtl)}</p>
+              <div className="flex flex-wrap gap-2">
+                {grant.validity.open && <Button size="sm" variant={validity.open ? 'primary' : 'secondary'} onClick={() => setSelected(current => ({ ...current, [grant.key]: { open: true } }))}>{L('Open-ended', 'مفتوحة')}</Button>}
+                <Button size="sm" variant={!validity.open ? 'primary' : 'secondary'} onClick={() => setSelected(current => ({ ...current, [grant.key]: { ...validity, open: false } }))}>{L('Limited', 'محدودة')}</Button>
               </div>
-
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{L('Select delegations', 'اختر التفويضات')}</div>
-              {entDelegations.length === 0 ? (
-                <p className="text-xs text-amber-600">{L('This organization has no delegations to share.', 'لا توجد تفويضات لهذه المؤسسة لمشاركتها.')}</p>
-              ) : (
-                <div className="space-y-2">
-                  {entDelegations.map((d) => {
-                    const on = d.id in sel
-                    const v = sel[d.id] ?? { open: true }
-                    return (
-                      <div key={d.id} className={cx('rounded-2xl border p-3', on ? 'border-gate-300 bg-gate-50/50' : 'border-slate-100')}>
-                        <button type="button" onClick={() => toggleDel(d.id)} className="flex w-full items-center gap-2 text-start">
-                          <span className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md border', on ? 'border-gate-500 bg-gate-600 text-light' : 'border-slate-300')}>
-                            {on && <Check size={13} />}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-slate-800">{d.subject}</span>
-                            <span className="block text-[11px] text-slate-400">
-                              {d.limitAmount != null ? `${L('Max', 'أقصى')} ${d.limitAmount.toLocaleString()}` : d.limit || '—'}
-                              {d.authorizationsRequired != null ? ` · ${L('auth', 'تفويضات')} ${d.authorizationsRequired}` : ''}
-                            </span>
-                          </span>
-                        </button>
-                        {on && (
-                          <div className="mt-2 space-y-1.5 border-t border-slate-200/60 pt-2">
-                            <div className="text-[11px] font-medium text-slate-500">{L('Validity', 'الصلاحية')}</div>
-                            <div className="flex gap-2">
-                              <button type="button" onClick={() => setDelValidity(d.id, { open: true, from: v.from, to: v.to })} className={cx('rounded-full px-3 py-1 text-xs font-medium', v.open ? 'bg-gate-600 text-light' : 'bg-slate-100 text-slate-600')}>{L('Open', 'مفتوح')}</button>
-                              <button type="button" onClick={() => setDelValidity(d.id, { open: false, from: v.from, to: v.to })} className={cx('rounded-full px-3 py-1 text-xs font-medium', !v.open ? 'bg-gate-600 text-light' : 'bg-slate-100 text-slate-600')}>{L('Limited', 'محدود')}</button>
-                            </div>
-                            {!v.open && (
-                              <div className="grid grid-cols-2 gap-2">
-                                <Input type="date" value={v.from ?? ''} onChange={(e) => setDelValidity(d.id, { open: false, from: e.target.value, to: v.to })} />
-                                <Input type="date" value={v.to ?? ''} onChange={(e) => setDelValidity(d.id, { open: false, from: v.from, to: e.target.value })} />
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-
-              <Button full disabled={selectedIds.length === 0 || busy} onClick={send}>
-                <Send size={16} className="me-1.5" /> {busy ? L('Sending…', 'جارٍ الإرسال…') : t('send')}
-              </Button>
-            </>
-          )}
-        </Card>
-      )}
-
-      {/* Log — delegations this account has sent (and any status changes). */}
-      {activeVirtual && log.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
-            <ScrollText size={13} /> {L('Log', 'السجل')}
+              {!validity.open && <div className="grid min-w-0 grid-cols-2 gap-2"><Field label={L('From', 'من')}><Input type="date" value={validity.from ?? ''} onChange={event => setSelected(current => ({ ...current, [grant.key]: { ...validity, from: event.target.value } }))} /></Field><Field label={L('To', 'إلى')}><Input type="date" value={validity.to ?? ''} onChange={event => setSelected(current => ({ ...current, [grant.key]: { ...validity, to: event.target.value } }))} /></Field></div>}
+              {!withinWindow(validity, grant.validity) && <p role="alert" className="text-xs text-rose-600">{L('Choose a valid date range within the original authority’s validity.', 'اختر نطاقًا زمنيًا صحيحًا ضمن صلاحية التفويض الأصلي.')}</p>}
+            </div>}
           </div>
-          <Card className="divide-y divide-slate-100">
-            {log.map((tk) => (
-              <div key={tk.id} className="flex items-center justify-between gap-2 p-3">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-slate-700">{resolve(tk.grantee).displayName}</div>
-                  <div className="truncate text-[11px] text-slate-400">{tk.subject}</div>
-                </div>
-                <Badge tone={tk.status === 'active' ? 'green' : 'slate'}>{tk.status === 'active' ? L('Active', 'نشط') : L('Revoked', 'ملغى')}</Badge>
-              </div>
-            ))}
-          </Card>
-        </div>
-      )}
+        })}
+      </div>
+      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      <Button full disabled={!refs.length || !validSelection || !state.can('tool.delegationDisplay')} onClick={send}><Send size={16} />{t('send')}</Button>
+    </Card>}
+    <section className="min-w-0 space-y-3" aria-label={L('Delegation Share log', 'سجل مشاركة التفويض')}>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 text-base font-semibold text-slate-800"><ScrollText size={18} />{L('Log', 'السجل')}</h2><div className="flex gap-2"><Button size="sm" variant={tab === 'sent' ? 'primary' : 'secondary'} onClick={() => { setTab('sent'); setViewId(null) }}>{L('Sent', 'المرسلة')}</Button><Button size="sm" variant={tab === 'received' ? 'primary' : 'secondary'} onClick={() => { setTab('received'); setViewId(null) }}>{L('Received', 'المستلمة')}</Button></div></div>
+      {!log.length ? <EmptyState icon={<ShieldCheck size={24} />} title={L('No shared delegations', 'لا توجد تفويضات مشتركة')} /> : log.map(record => <button key={record.id} type="button" data-testid="delegation-share-row" onClick={event => { openingPointer.current = event.detail ? { x: event.clientX, y: event.clientY, time: performance.now() } : undefined; setViewId(record.id) }} onDoubleClick={() => setViewId(record.id)} className="w-full min-w-0 space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-start focus-visible:ring-2 focus-visible:ring-gate-500">
+        <div className="flex items-start gap-3"><span className="min-w-0 flex-1"><strong className="block text-sm text-slate-800 [overflow-wrap:anywhere]">{record.snapshot.subject}</strong><span className="mt-1 block text-xs text-slate-500 [overflow-wrap:anywhere]">{tab === 'sent' ? record.snapshot.recipientName : record.snapshot.userName}</span></span><ArrowUpRight size={17} className="shrink-0 text-gate-600" /></div>
+        <div className="flex flex-wrap items-center gap-2"><Badge tone={record.status === 'active' ? 'green' : 'red'}>{record.status === 'active' ? L('Shared', 'تمت المشاركة') : L('No longer valid', 'لم يعد ساريًا')}</Badge><span className="text-xs text-slate-400">{formatDate(record.sharedAt, lang)}</span></div>
+      </button>)}
+    </section>
+    <div className="contents" onClickCapture={event => { if (openingPointer.current && performance.now() - openingPointer.current.time < 500 && Math.abs(event.clientX - openingPointer.current.x) <= 4 && Math.abs(event.clientY - openingPointer.current.y) <= 4 && event.target instanceof HTMLElement && event.target.classList.contains('ui-dialog-backdrop')) event.stopPropagation() }}>
+      <Sheet open={!!viewed} onClose={() => setViewId(null)} title={L('Shared delegation details', 'تفاصيل التفويض المشترك')}>
+        {viewed && <div className="space-y-5"><dl className="space-y-3">{[
+          [L('Recipient name', 'اسم المستلم'), viewed.snapshot.recipientName], [L('Recipient address', 'عنوان المستلم'), viewed.snapshot.recipientAddress],
+          [L('Subject', 'الموضوع'), viewed.snapshot.subject], [L('Maximum amount', 'أقصى مبلغ'), viewed.snapshot.limitAmount?.toLocaleString() ?? viewed.snapshot.limitText],
+          [L('Number of authorizations', 'عدد التفويضات'), viewed.snapshot.authorizationsRequired], [L('Validity', 'الصلاحية'), formatValidity(viewed.snapshot.validity, isRtl)],
+          [L('Organization', 'المؤسسة'), viewed.snapshot.organization], [L('User name', 'اسم المستخدم'), viewed.snapshot.userName], [L('Account address', 'عنوان الحساب'), viewed.snapshot.accountAddress],
+        ].map(([label, value]) => <div key={label as string} className="grid min-w-0 gap-1 border-b border-slate-100 pb-3 sm:grid-cols-2"><dt className="text-xs text-slate-500">{label}</dt><dd className="min-w-0 whitespace-pre-wrap text-sm text-slate-800 [overflow-wrap:anywhere]">{value ?? '—'}</dd></div>)}</dl>
+          {viewed.history.length > 0 && <section className="space-y-2"><h3 className="text-sm font-semibold text-slate-800">{L('Updates', 'التحديثات')}</h3>{viewed.history.map((event, index) => <p key={index} className="text-xs text-slate-500">{formatDate(event.at, lang)} · {event.reason}</p>)}</section>}
+        </div>}
+      </Sheet>
     </div>
-  )
+  </div>
 }

@@ -1,182 +1,238 @@
+import { create } from 'zustand'
 import { useStore, normalizeData } from '@/store'
-
-/**
- * Cross-device shared-world sync (Strategy edition).
- *
- * The app persists its whole state to each device's localStorage, so two devices
- * that open the same URL diverge. This controller keeps them consistent by syncing
- * the shared data slices through /api/state (Upstash Redis, single shared doc):
- *   • on load: pull the shared world and apply it (or seed it if empty);
- *   • poll every few seconds and apply anything newer;
- *   • push local changes (debounced), last-write-wins by server revision.
- *
- * Device-local bits are intentionally NOT synced: which account you're signed in
- * as (`active`/`normalId`) and binary blobs (photos / CV previews) — those are kept
- * out of the payload to stay small, and a device's own uploaded CV/photo is
- * preserved across incoming syncs so it stays openable locally.
- */
+import { mergeWorld, parseBackup, sameValue } from '@/lib/syncMerge'
+import type { SharedWorld } from '@/lib/syncMerge'
+import { loadSyncBaseline, saveSyncBaseline, StoragePersistenceError } from '@/lib/syncCache'
+import type { Baseline } from '@/lib/syncCache'
 
 const ENDPOINT = '/api/state'
-const POLL_MS = 4000
-const DEBOUNCE_MS = 800
+const POLL_MS = 30_000
+const IDLE_MS = 120_000
+const LOCAL_SYNC_REV = '_localSyncBaseRev'
+const hadSavedData = !!localStorage.getItem('idgate.app')
+type Phase = 'connecting' | 'synced' | 'pending' | 'offline' | 'local' | 'conflict' | 'review-local' | 'needs-recovery' | 'update-required' | 'storage-error'
+const pausedPhases: Phase[] = ['local', 'conflict', 'review-local', 'needs-recovery', 'update-required', 'storage-error']
+export const useSyncStatus = create<{ phase: Phase; lastSyncedAt: number | null; canRestore: boolean }>(() => ({ phase: 'connecting', lastSyncedAt: null, canRestore: hadSavedData }))
+let retryAction = () => {}
+let restoreAction: (data?: SharedWorld) => Promise<boolean> = async () => false
+let acceptRemoteAction: () => Promise<boolean> = async () => false
+export const retrySync = () => retryAction()
+export const restoreSharedData = (data?: SharedWorld) => restoreAction(data)
+export const loadSharedData = () => acceptRemoteAction()
 
-// Device-local session keys — never synced.
-const LOCAL_KEYS = new Set(['active', 'normalId'])
-// Binary-bearing slices whose local blobs we re-attach by id after a remote apply.
-type Store = ReturnType<typeof useStore.getState>
-
-let started = false
-let enabled = true
-let localRev = 0
-let applyingRemote = false
-let lastSerialized = ''
-let pushTimer: ReturnType<typeof setTimeout> | null = null
-let pollTimer: ReturnType<typeof setInterval> | null = null
-
-/** Recursively drop binary preview fields so the shared payload stays small. */
-function stripBinaries(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(stripBinaries)
-  if (v && typeof v === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [k, val] of Object.entries(v)) {
-      if (k === 'dataUrl' || k === 'photo' || k === 'image') continue
-      out[k] = stripBinaries(val)
-    }
-    return out
-  }
-  return v
+function stripBinaries(value: any): any {
+  if (Array.isArray(value)) return value.map(stripBinaries)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !['dataUrl', 'photo', 'image', '__proto__', 'prototype', 'constructor'].includes(key))
+    .map(([key, item]) => [key, stripBinaries(item)]))
+  return value
 }
-
-/** The shared snapshot: every serializable data slice except device-local session. */
-function snapshot(): Record<string, unknown> {
-  const s = useStore.getState() as unknown as Record<string, unknown>
-  const out: Record<string, unknown> = {}
-  for (const [k, val] of Object.entries(s)) {
-    if (typeof val === 'function' || LOCAL_KEYS.has(k)) continue
-    out[k] = val
-  }
-  return stripBinaries(out) as Record<string, unknown>
+export function sharedSnapshot(): SharedWorld {
+  return stripBinaries(Object.fromEntries(Object.entries(useStore.getState()).filter(([key, value]) => !['active', 'normalId', LOCAL_SYNC_REV].includes(key) && typeof value !== 'function')))
 }
-
-/** Re-attach this device's locally-held binaries (photo / CV / post image / credential photo). */
-function keepLocalBinaries(remote: Record<string, any>): Record<string, any> {
-  const local = useStore.getState() as any
-  const byId = <T extends { id: string }>(arr?: T[]) => new Map((arr ?? []).map((x) => [x.id, x]))
-  const out: Record<string, any> = { ...remote }
-
-  if (Array.isArray(remote.normals)) {
-    const prev = byId<any>(local.normals)
-    out.normals = remote.normals.map((n: any) => {
-      const p = prev.get(n.id)
-      if (!p) return n
-      const merged = { ...n }
-      if (p.photo && !n.photo) merged.photo = p.photo
-      if (p.career?.cv?.dataUrl && n.career?.cv && !n.career.cv.dataUrl)
-        merged.career = { ...n.career, cv: { ...n.career.cv, dataUrl: p.career.cv.dataUrl } }
-      return merged
-    })
-  }
-  if (Array.isArray(remote.posts)) {
-    const prev = byId<any>(local.posts)
-    out.posts = remote.posts.map((p: any) => (prev.get(p.id)?.image && !p.image ? { ...p, image: prev.get(p.id).image } : p))
-  }
-  if (Array.isArray(remote.credentials)) {
-    const prev = byId<any>(local.credentials)
-    out.credentials = remote.credentials.map((c: any) => (prev.get(c.id)?.photo && !c.photo ? { ...c, photo: prev.get(c.id).photo } : c))
-  }
-  return out
+export function readBackup(value: unknown): SharedWorld { return parseBackup(value, Object.entries(useStore.getState()).filter(([, value]) => typeof value === 'function').map(([key]) => key)) }
+export function downloadSyncBackup() {
+  const payload = { format: 'idgate-backup', version: 1, exportedAt: new Date().toISOString(), data: sharedSnapshot() }
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url; link.download = 'idgate-backup-' + new Date().toISOString().slice(0, 10) + '.json'; link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-
-function applyRemote(data: Record<string, any> | null) {
-  if (!data) return
-  applyingRemote = true
-  try {
-    // The shared doc may predate this build — bring it to the current shape first.
-    const merged = keepLocalBinaries(normalizeData({ ...data }))
-    useStore.setState(merged as Partial<Store>)
-    // Land a fresh second device inside the app: shared world says onboarded but
-    // this device isn't signed in as anyone yet.
-    const s = useStore.getState() as any
-    if (s.onboarded && !s.active && Array.isArray(s.normals) && s.normals.length > 0) {
-      try { s.signIn?.(s.normals[0].id) } catch { /* ignore */ }
-    }
-    lastSerialized = JSON.stringify(snapshot())
-  } finally {
-    applyingRemote = false
+function keepLocalBinaries(remote: SharedWorld): SharedWorld {
+  const local = useStore.getState()
+  const previous = <T extends { id: string }>(items: T[]) => new Map(items.map(item => [item.id, item]))
+  const normals = previous(local.normals), posts = previous(local.posts), credentials = previous(local.credentials)
+  return { ...remote,
+    normals: remote.normals.map((person: any) => {
+      const old = normals.get(person.id)
+      return { ...person, ...(old?.photo && !person.photo ? { photo: old.photo } : {}),
+        ...(old?.career?.cv?.dataUrl && person.career?.cv && !person.career.cv.dataUrl ? { career: { ...person.career, cv: { ...person.career.cv, dataUrl: old.career.cv.dataUrl } } } : {}) }
+    }),
+    ...(Array.isArray(remote.posts) ? { posts: remote.posts.map((post: any) => posts.get(post.id)?.image && !post.image ? { ...post, image: posts.get(post.id)!.image } : post) } : {}),
+    ...(Array.isArray(remote.credentials) ? { credentials: remote.credentials.map((credential: any) => credentials.get(credential.id)?.photo && !credential.photo ? { ...credential, photo: credentials.get(credential.id)!.photo } : credential) } : {}),
   }
 }
 
-async function pull(): Promise<{ rev: number; data: Record<string, any> | null } | null> {
-  try {
-    const r = await fetch(ENDPOINT, { headers: { Accept: 'application/json' } })
-    const ct = r.headers.get('content-type') ?? ''
-    if (!r.ok || !ct.includes('application/json')) return null
-    return (await r.json()) as { rev: number; data: Record<string, any> | null }
-  } catch {
-    return null
-  }
-}
-
-async function push() {
-  if (!enabled || applyingRemote) return
-  const snap = snapshot()
-  const serialized = JSON.stringify(snap)
-  if (serialized === lastSerialized) return // nothing meaningful changed
-  try {
-    const r = await fetch(ENDPOINT, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: snap }),
-    })
-    if (!r.ok) return
-    const { rev } = (await r.json()) as { rev: number }
-    localRev = rev
-    lastSerialized = serialized
-  } catch {
-    /* offline — keep working locally, will push on the next change */
-  }
-}
-
-/** Start syncing. Safe to call once; returns a cleanup function. */
+let stopPrevious: (() => void) | undefined
+/** Revision-only polling while active; persistent local edits, backoff and conflict-safe writes. */
 export function startSync(): () => void {
-  if (started) return () => {}
-  started = true
-
-  void (async () => {
-    const remote = await pull()
-    if (remote == null) {
-      enabled = false // no /api (static build) or offline → local-only, silently
-      return
-    }
-    if (remote.data && Object.keys(remote.data).length > 0) {
-      localRev = remote.rev
-      applyRemote(remote.data)
-    } else {
-      // Empty shared world → seed it from this device's current state.
-      await push()
-    }
-
-    // Push local changes (debounced).
-    useStore.subscribe(() => {
-      if (!enabled || applyingRemote) return
-      if (pushTimer) clearTimeout(pushTimer)
-      pushTimer = setTimeout(push, DEBOUNCE_MS)
-    })
-
-    // Pull remote changes.
-    pollTimer = setInterval(async () => {
-      if (!enabled) return
-      const r = await pull()
-      if (r && r.data && r.rev > localRev) {
-        localRev = r.rev
-        applyRemote(r.data)
-      }
-    }, POLL_MS)
-  })()
-
-  return () => {
-    if (pushTimer) clearTimeout(pushTimer)
-    if (pollTimer) clearInterval(pollTimer)
-    started = false
+  stopPrevious?.()
+  let stopped = false, applying = false, busy = false, initialized = false, failures = 0
+  let lastActivity = Date.now(), nextAttemptAt = 0, recoveryRevision = 0, timer: ReturnType<typeof setTimeout> | undefined
+  let baseline: Baseline | null = null, cacheLoaded = false, unpairedBaseline = false
+  const initialLocal = sharedSnapshot()
+  let outstanding: AbortController | undefined
+  const phase = (value: Phase) => { if (!stopped) useSyncStatus.setState({ phase: value }) }
+  const persistLocal = (rev?: number) => {
+    applying = true
+    try { useStore.setState(rev === undefined ? {} : { [LOCAL_SYNC_REV]: rev }) }
+    catch (error) { throw new StoragePersistenceError('Your latest changes could not be saved on this device.', error) }
+    finally { applying = false }
   }
+  const saveBaseline = async (rev: number, data: SharedWorld) => {
+    // A committed baseline must never get ahead of the primary saved workspace.
+    persistLocal(rev)
+    await saveSyncBaseline({ rev, data })
+    if (stopped) return
+    baseline = { rev, data }
+    unpairedBaseline = false
+    useSyncStatus.setState({ lastSyncedAt: Date.now() })
+  }
+  const apply = (data: SharedWorld) => {
+    applying = true
+    try {
+      useStore.setState(keepLocalBinaries(normalizeData(readBackup(data))))
+      const state = useStore.getState()
+      if (state.onboarded && !state.active && state.normals.length) state.signIn(state.normals[0].id)
+    } catch (error) { throw new StoragePersistenceError('The shared copy could not be saved on this device.', error) }
+    finally { applying = false }
+  }
+  const active = () => document.visibilityState === 'visible' && navigator.onLine && Date.now() - lastActivity < IDLE_MS
+  const schedule = (delay = POLL_MS) => {
+    clearTimeout(timer)
+    if (!stopped && active() && !pausedPhases.includes(useSyncStatus.getState().phase)) timer = setTimeout(() => void cycle(), delay)
+  }
+  const request = async (method: string, body?: unknown, since?: number) => {
+    const abort = new AbortController(); outstanding = abort
+    const timeout = setTimeout(() => abort.abort(), 15_000)
+    try { return await fetch(ENDPOINT + '?protocol=2' + (since == null ? '' : '&since=' + since), {
+      method, headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined, signal: abort.signal, cache: 'no-store',
+    }) } finally { clearTimeout(timeout) }
+  }
+  const cycle = async (force = false) => {
+    if (stopped || busy || (!force && !active())) return
+    if (!force && Date.now() < nextAttemptAt) { schedule(nextAttemptAt - Date.now()); return }
+    if (!force && pausedPhases.includes(useSyncStatus.getState().phase)) return
+    busy = true
+    try {
+      if (!cacheLoaded) {
+        const cached = await loadSyncBaseline()
+        if (stopped) return
+        baseline = cached ? { rev: cached.rev, data: readBackup(cached.data) } : null
+        // Another tab may have saved a newer baseline, then this tab saved stale
+        // primary data. Never interpret that mismatched pair as user deletions.
+        unpairedBaseline = !!baseline && (useStore.getState() as unknown as SharedWorld)[LOCAL_SYNC_REV] !== baseline.rev
+        cacheLoaded = true
+      }
+      const response = await request('GET', undefined, initialized ? baseline?.rev : undefined)
+      if (stopped) return
+      if (response.status === 404) { phase('local'); return }
+      if (response.status === 428) { phase('update-required'); return }
+      if (!response.ok && response.status !== 304) throw new Error('unavailable')
+      if (response.status !== 304) {
+        const remote = await response.json()
+        if (stopped) return
+        if (!Number.isSafeInteger(remote.rev) || remote.rev < 0) throw new Error('invalid-revision')
+        if (!remote.data) { recoveryRevision = remote.rev; initialized = true; phase('needs-recovery'); return }
+        const data = readBackup(remote.data), mine = sharedSnapshot()
+        if (unpairedBaseline) { phase('review-local'); return }
+        if (!baseline && hadSavedData && !sameValue(mine, data)) { phase('review-local'); return }
+        if (baseline && !sameValue(mine, baseline.data)) {
+          const merged = mergeWorld(baseline.data, mine, data)
+          if (merged.conflicts.length) { phase('conflict'); return }
+          apply(merged.data); await saveBaseline(remote.rev, data)
+        } else {
+          const merged = !baseline ? mergeWorld(initialLocal, mine, data) : { data, conflicts: [] }
+          if (merged.conflicts.length) { phase('conflict'); return }
+          apply(merged.data); await saveBaseline(remote.rev, data)
+        }
+      }
+      initialized = true
+      if (stopped || !baseline) return
+      const outgoing = sharedSnapshot()
+      if (!sameValue(outgoing, baseline.data)) {
+        persistLocal()
+        phase('pending')
+        const write = await request('PUT', { baseRev: baseline.rev, data: outgoing })
+        if (stopped) return
+        if (write.status === 409) { failures = 0; schedule(250); return }
+        if (write.status === 428) { phase('update-required'); return }
+        if (!write.ok) throw new Error('write-unavailable')
+        const result = await write.json()
+        if (stopped) return
+        if (!Number.isSafeInteger(result.rev)) throw new Error('invalid-revision')
+        // Preserve edits made while the request was in flight for the next write.
+        await saveBaseline(result.rev, outgoing)
+      }
+      if (stopped) return
+      failures = 0; nextAttemptAt = 0
+      phase(sameValue(sharedSnapshot(), baseline.data) ? 'synced' : 'pending')
+      schedule(useSyncStatus.getState().phase === 'pending' ? 800 : POLL_MS)
+    } catch (error) {
+      if (stopped) return
+      if (error instanceof StoragePersistenceError) { phase('storage-error'); return }
+      failures++; phase('offline')
+      const delay = Math.min(300_000, 15_000 * 2 ** Math.min(failures - 1, 5))
+      nextAttemptAt = Date.now() + delay; schedule(delay)
+    } finally { busy = false }
+  }
+  const resume = () => {
+    const wasIdle = Date.now() - lastActivity >= IDLE_MS
+    lastActivity = Date.now()
+    if (wasIdle || ['offline', 'connecting'].includes(useSyncStatus.getState().phase)) void cycle()
+    else if (!timer) schedule(useSyncStatus.getState().phase === 'pending' ? 800 : POLL_MS)
+  }
+  const visibility = () => { if (document.visibilityState === 'visible') { lastActivity = Date.now(); void cycle() } else clearTimeout(timer) }
+  const unsubscribe = useStore.subscribe(() => {
+    if (stopped || applying) return
+    const state = useSyncStatus.getState().phase
+    if (baseline && !sameValue(sharedSnapshot(), baseline.data) && !pausedPhases.includes(state)) {
+      if (state !== 'offline') phase('pending')
+      schedule(state === 'offline' ? Math.min(300_000, 15_000 * 2 ** Math.min(failures - 1, 5)) : 800)
+    }
+  })
+  retryAction = () => { lastActivity = Date.now(); void cycle(true) }
+  restoreAction = async (imported?: SharedWorld) => {
+    if (stopped || busy || useSyncStatus.getState().phase !== 'needs-recovery' || (!imported && !hadSavedData)) return false
+    busy = true
+    try {
+      const beforeRestore = sharedSnapshot()
+      const data = imported ? readBackup(imported) : beforeRestore
+      persistLocal()
+      const response = await request('PUT', { baseRev: recoveryRevision, data })
+      if (stopped) return false
+      if (response.status === 409) { phase('conflict'); return false }
+      if (!response.ok) throw new Error('restore-unavailable')
+      const { rev } = await response.json()
+      if (stopped) return false
+      if (!Number.isSafeInteger(rev)) throw new Error('invalid-revision')
+      const merged = mergeWorld(beforeRestore, sharedSnapshot(), data)
+      apply(merged.data); await saveBaseline(rev, data)
+      if (stopped) return false
+      initialized = true; failures = 0; lastActivity = Date.now()
+      phase(merged.conflicts.length ? 'conflict' : sameValue(sharedSnapshot(), data) ? 'synced' : 'pending')
+      schedule(useSyncStatus.getState().phase === 'pending' ? 800 : POLL_MS)
+      return true
+    } catch (error) { phase(error instanceof StoragePersistenceError ? 'storage-error' : 'offline'); return false } finally { busy = false }
+  }
+  acceptRemoteAction = async () => {
+    if (stopped || busy) return false
+    busy = true
+    try {
+      const response = await request('GET')
+      if (!response.ok || stopped) return false
+      const remote = await response.json()
+      if (stopped) return false
+      if (!remote.data || !Number.isSafeInteger(remote.rev)) return false
+      const data = readBackup(remote.data)
+      downloadSyncBackup(); apply(data); await saveBaseline(remote.rev, data)
+      if (stopped) return false
+      initialized = true; phase('synced'); failures = 0; lastActivity = Date.now(); schedule()
+      return true
+    } catch (error) { if (error instanceof StoragePersistenceError) phase('storage-error'); return false } finally { busy = false }
+  }
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('focus', visibility); window.addEventListener('online', visibility)
+  window.addEventListener('pointerdown', resume, { passive: true }); window.addEventListener('keydown', resume)
+  phase('connecting'); void cycle()
+  const stop = () => {
+    stopped = true; clearTimeout(timer); outstanding?.abort(); unsubscribe()
+    document.removeEventListener('visibilitychange', visibility)
+    window.removeEventListener('focus', visibility); window.removeEventListener('online', visibility)
+    window.removeEventListener('pointerdown', resume); window.removeEventListener('keydown', resume)
+    if (stopPrevious === stop) { stopPrevious = undefined; retryAction = () => {}; restoreAction = async () => false; acceptRemoteAction = async () => false }
+  }
+  stopPrevious = stop
+  return stop
 }

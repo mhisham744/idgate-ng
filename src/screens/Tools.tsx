@@ -207,6 +207,7 @@ function AssessmentComposeSheet({
   L: (en: string, ar: string) => string
 }) {
   const createNotification = useStore((s) => s.createNotification)
+  const can = useStore((s) => s.can)
 
   const [evalType, setEvalType] = useState<EvalType | ''>('')
   const [toRefs, setToRefs] = useState<ActorRef[]>([])
@@ -218,7 +219,7 @@ function AssessmentComposeSheet({
   const [targetTime, setTargetTime] = useState('')
 
   const kind = toolKey ? ASSESSMENT_TOOL_KIND[toolKey] : undefined
-  const typeOptions = toolKey ? ASSESSMENT_TYPE_OPTIONS[toolKey] ?? [] : []
+  const typeOptions = toolKey ? (ASSESSMENT_TYPE_OPTIONS[toolKey] ?? []).filter(type => can((toolKey + '.' + type) as TransactionKey)) : []
   const isElection = kind === 'election'
   const isBallot = kind === 'voting'
 
@@ -251,7 +252,7 @@ function AssessmentComposeSheet({
     .map((s) => ({ name: s.name.trim(), max: Math.max(1, s.max || 1), options: [...new Set(s.options.map((o) => o.trim()).filter(Boolean))] }))
     .filter((s) => s.options.length > 0)
   const valid =
-    !!evalType &&
+    !!evalType && typeOptions.includes(evalType) &&
     to.length > 0 &&
     subject.trim().length > 0 &&
     (isElection ? cleanSections.length === sections.length && cleanSections.every((s) => s.name && s.max <= s.options.length) : isBallot ? cleanBallot.length > 0 : true) &&

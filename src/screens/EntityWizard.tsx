@@ -17,6 +17,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useStore } from '@/store'
+import { grantedAuthorizationCount } from '@/data/authorization'
 import { useLang, bl } from '@/i18n'
 import {
   ORG_TYPE_LABELS,
@@ -571,8 +572,8 @@ function ProfilesStep({
       </div>
       <p className="text-xs text-slate-500">
         {L(
-          'Create the authorization profiles you will assign to virtual entities. Each enabled transaction is granted in full.',
-          'أنشئ بروفايلات الصلاحيات التي ستُسندها إلى الكيانات الافتراضية. كل معاملة مفعّلة تُمنح كاملة.',
+          'Create profiles for your virtual entities. Choose actions under Home, Messages, Tools, Settings and Administration.',
+          'أنشئ ملفات صلاحيات كياناتك الافتراضية. اختر الإجراءات ضمن الرئيسية والرسائل والأدوات والإعدادات والإدارة.',
         )}
       </p>
       <Button full variant="secondary" onClick={() => { setProfEdit(null); setProfOpen(true) }}>
@@ -588,7 +589,7 @@ function ProfilesStep({
               className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-start transition hover:bg-slate-100"
             >
               <span className="text-sm font-medium text-slate-700">{p.name}</span>
-              <Badge tone="gate">{Object.keys(p.permissions).length} {L('tx', 'معاملة')}</Badge>
+              <Badge tone="gate">{grantedAuthorizationCount(p)} {L('tx', 'معاملة')}</Badge>
             </button>
           ))}
         </div>

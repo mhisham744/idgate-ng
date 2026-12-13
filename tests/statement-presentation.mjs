@@ -10,7 +10,7 @@ for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
  const browser=await engine.launch({headless:true});
  try {
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});
-  await page.route('**/api/state',r=>r.fulfill({status:404,json:{}}));
+  await page.route('**/api/state**',r=>r.fulfill({status:404,json:{}}));
   await page.route('**/api/egypt-news**',r=>r.fulfill({json:{items:[]}}));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/');

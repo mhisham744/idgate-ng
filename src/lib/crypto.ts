@@ -99,6 +99,9 @@ export function tawkeelPayload(t: Tawkeel): unknown {
     scopeEntityId: t.scopeEntityId ?? null,
     limitAmount: t.limitAmount ?? null,
     limitText: t.limitText ?? null,
+    // Preserve historical signed payloads; new optional grant details are signed when present.
+    ...(t.authorizationsRequired != null ? { authorizationsRequired: t.authorizationsRequired } : {}),
+    ...(t.remarks != null ? { remarks: t.remarks } : {}),
     validity: t.validity,
     grantedAt: t.grantedAt,
   }

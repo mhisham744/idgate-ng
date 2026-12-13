@@ -16,6 +16,7 @@ import type {
   AppArea,
 } from '@/types'
 export type { EvalType }
+import { AUTHORIZATION_KEYS, AUTHORIZATION_LABELS } from '@/data/authorization'
 
 /** Bilingual label. */
 export interface BL {
@@ -348,6 +349,15 @@ export const TRANSACTIONS: TxDef[] = [
   { key: 'msg.forward', area: 'messages', label: { en: 'Forward', ar: 'إعادة توجيه' }, personalCanCreate: true },
   { key: 'msg.delete', area: 'messages', label: { en: 'Delete', ar: 'حذف' }, personalCanCreate: false },
   { key: 'msg.save', area: 'messages', label: { en: 'Save', ar: 'حفظ' }, personalCanCreate: true },
+  { key: 'msg.move', area: 'messages', label: { en: 'Move', ar: 'نقل' }, personalCanCreate: true },
+  { key: 'msg.schedule', area: 'messages', label: { en: 'Schedule send', ar: 'جدولة الإرسال' }, personalCanCreate: true },
+  { key: 'settings.communicationArea', area: 'settings', label: { en: 'Create Communication Areas', ar: 'إنشاء مناطق التواصل' }, personalCanCreate: true },
+  { key: 'settings.registerOrganization', area: 'settings', label: { en: 'Register an organization', ar: 'تسجيل مؤسسة' }, personalCanCreate: true },
+  { key: 'settings.news', area: 'settings', label: { en: 'Information, News & Report', ar: 'المعلومات والأخبار والتقارير' }, personalCanCreate: true },
+  { key: 'settings.unifiedInbox', area: 'settings', label: { en: 'Unified inbox Function', ar: 'البريد الموحد' }, personalCanCreate: true },
+  { key: 'tool.contactRequest', area: 'settings', label: { en: 'Create Contact Request', ar: 'إنشاء طلب تواصل' }, personalCanCreate: true },
+  { key: 'tool.delegationDisplay', area: 'settings', label: { en: 'Delegation Share', ar: 'مشاركة التفويض' }, personalCanCreate: false },
+  { key: 'tool.tawkeel', area: 'settings', label: { en: 'Digital Tawkeel', ar: 'التوكيل الرقمي' }, personalCanCreate: true },
   // Notification tools — personal accounts may create as well as receive.
   { key: 'note.task', area: 'notification', label: NOTE_KIND_LABELS.task, personalCanCreate: true, note: { en: 'To-Do list / duties. Awaits accept/reject/clarify/complete/close.', ar: 'قائمة مهام. تحتاج قبول/رفض/توضيح/إنهاء/إغلاق.' } },
   { key: 'note.calendar', area: 'notification', label: NOTE_KIND_LABELS.calendar, personalCanCreate: true, note: { en: 'Appointment booking (e.g. a doctor scheduling patients).', ar: 'حجز موعد.' } },
@@ -387,8 +397,9 @@ export const TRANSACTIONS: TxDef[] = [
 ]
 
 /** All transaction keys that a Profile editor can grant. Admin + feature transactions. */
-export const PROFILE_GRANTABLE: TransactionKey[] = [
+export const PROFILE_GRANTABLE: TransactionKey[] = [...new Set<TransactionKey>([
   ...TRANSACTIONS.map((t) => t.key),
+  ...AUTHORIZATION_KEYS,
   'admin.createVirtualAccount',
   'admin.changeVirtualAccount',
   'admin.deleteVirtualAccount',
@@ -396,7 +407,7 @@ export const PROFILE_GRANTABLE: TransactionKey[] = [
   'admin.acceptLinkRequest',
   'admin.createGroupNormal',
   'admin.createGroupVirtual',
-]
+])]
 
 export const ADMIN_TX_LABELS: Partial<Record<TransactionKey, BL>> = {
   'admin.createVirtualAccount': { en: 'Create Virtual Account', ar: 'إنشاء حساب افتراضي' },
@@ -409,5 +420,5 @@ export const ADMIN_TX_LABELS: Partial<Record<TransactionKey, BL>> = {
 }
 
 export function txLabel(key: TransactionKey): BL {
-  return TRANSACTIONS.find((t) => t.key === key)?.label ?? ADMIN_TX_LABELS[key] ?? { en: key, ar: key }
+  return AUTHORIZATION_LABELS.get(key) ?? TRANSACTIONS.find((t) => t.key === key)?.label ?? ADMIN_TX_LABELS[key] ?? { en: key, ar: key }
 }

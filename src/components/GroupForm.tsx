@@ -32,6 +32,7 @@ export function GroupFormSheet({
   const virtual = useStore((s) => s.virtual)
   const structures = useStore((s) => s.structures)
   const can = useStore((s) => s.can)
+  const permitted = active?.kind === 'normal' || can(group ? 'admin.group.edit' : 'admin.createGroupVirtual')
   const addGroup = useStore((s) => s.addGroup)
   const updateGroup = useStore((s) => s.updateGroup)
   const dir = useDirectory()
@@ -72,6 +73,7 @@ export function GroupFormSheet({
   const valid = !!name.trim() && (memberKeys.length > 0 || groupIds.length > 0 || anyNode)
 
   const save = () => {
+    if (!permitted) return
     if (!valid || !active) return
     const explicitMemberIds = memberKeys.filter((k) => k.startsWith('v:')).map((k) => k.slice(2))
     const explicitNormalIds = memberKeys.filter((k) => k.startsWith('n:')).map((k) => k.slice(2))
@@ -110,7 +112,7 @@ export function GroupFormSheet({
       onClose={onClose}
       title={editing ? L('Edit group', 'تعديل المجموعة') : t('createGroup')}
       footer={
-        <Button full onClick={save} disabled={!valid}>
+        <Button full onClick={save} disabled={!valid || !permitted}>
           {editing ? L('Save changes', 'حفظ التغييرات') : t('createGroup')}
         </Button>
       }

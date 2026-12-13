@@ -589,6 +589,7 @@ export function Messages() {
           canReplyAll={can('msg.replyAll')}
           canForward={can('msg.forward')}
           canDelete={active.kind === 'normal' || can('msg.delete') || can('msg.delete', 'delete')}
+          canMove={can('msg.move')}
         />
       )}
 
@@ -782,6 +783,7 @@ function ThreadSheet({
   canReplyAll,
   canForward,
   canDelete,
+  canMove,
 }: {
   thread: Thread
   folder: Folder
@@ -803,6 +805,7 @@ function ThreadSheet({
   canReplyAll: boolean
   canForward: boolean
   canDelete: boolean
+  canMove: boolean
 }) {
   const { t, lang, isRtl } = useLang()
   const L = (en: string, ar: string) => L2(isRtl, en, ar)
@@ -838,7 +841,7 @@ function ThreadSheet({
               <Button size="sm" variant="secondary" disabled={!canReply || replyBlocked} onClick={onReply}><Reply size={15} /> {t('reply')}</Button>
               <Button size="sm" variant="secondary" disabled={!canReplyAll || replyBlocked} onClick={onReplyAll}><ReplyAll size={15} /> {t('replyAll')}</Button>
               <Button size="sm" variant="subtle" disabled={!canForward || latest.system || pendingLatest} onClick={onForward}><ForwardIcon size={15} /> {t('forward')}</Button>
-              <Button size="sm" variant="subtle" onClick={onMove}><FolderInput size={15} /> {t('move')}</Button>
+              {canMove && <Button size="sm" variant="subtle" onClick={onMove}><FolderInput size={15} /> {t('move')}</Button>}
               <Button size="sm" variant="subtle" onClick={onMarkUnread}><MailOpen size={15} /> {L('Mark as unread', 'تعليم كغير مقروءة')}</Button>
               <Button size="sm" variant="subtle" disabled={!canDelete} onClick={onDelete} className="classic-mail-action-delete"><Trash2 size={15} /> {t('delete')}</Button>
             </>
