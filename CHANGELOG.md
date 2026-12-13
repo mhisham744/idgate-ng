@@ -15,6 +15,10 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.8.1 — 2026-12-13
+
+- Quick Access starts empty for users who have not chosen shortcuts. Existing saved selections are preserved; suggested shortcuts are available only through the explicit Reset suggestions action.
+
 ## v1.8.0 — 2026-12-13
 Personal Quick Access for the classic app.
 

@@ -11,7 +11,7 @@ export function normalizeQuickAccessIds(value: unknown): string[] {
   return [...new Set(value.filter((id): id is string => typeof id === 'string' && knownIds.has(id)))]
 }
 
-/** A missing/invalid user entry gets suggestions; a valid [] remains deliberately empty. */
+/** Missing/invalid user entries use the empty default; valid saved choices are retained. */
 export function normalizeQuickAccessByNormal(value: unknown): Record<string, string[]> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   return Object.fromEntries(Object.entries(value)

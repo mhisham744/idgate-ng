@@ -41,4 +41,6 @@ const items = [
 export type QuickAccessId = typeof items[number]['id']
 export const QUICK_ACCESS_ITEMS: readonly QuickAccessItem[] = items
 /** Shared stable reference for users who have not customized their shortcuts yet. */
-export const DEFAULT_QUICK_ACCESS_IDS: string[] = ['directory', 'wallet', 'find-vacancy']
+export const DEFAULT_QUICK_ACCESS_IDS: string[] = []
+/** Available only when the user explicitly chooses Reset suggestions. */
+export const SUGGESTED_QUICK_ACCESS_IDS: string[] = ['directory', 'wallet', 'find-vacancy']

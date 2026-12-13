@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Check, LockKeyhole, Pin, Plus, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
-import { DEFAULT_QUICK_ACCESS_IDS, QUICK_ACCESS_ITEMS } from '@/data/quickAccess'
+import { SUGGESTED_QUICK_ACCESS_IDS, QUICK_ACCESS_ITEMS } from '@/data/quickAccess'
 import { quickAccessAvailable } from '@/lib/quickAccess'
 import { Button, Input, Sheet, cx } from '@/ui/primitives'
 import './quick-access.css'
@@ -112,7 +112,7 @@ export function QuickAccessManager({ onClose, onSaved }: { onClose: () => void; 
           <div className="qa-order-actions"><button type="button" disabled={index === 0} aria-label={L(`Move ${item.en} up`, `نقل ${item.ar} لأعلى`)} onClick={() => move(item.id, -1)}><ArrowUp size={15} /></button><button type="button" disabled={index === selected.length - 1} aria-label={L(`Move ${item.en} down`, `نقل ${item.ar} لأسفل`)} onClick={() => move(item.id, 1)}><ArrowDown size={15} /></button><button type="button" aria-label={L(`Remove ${item.en}`, `إزالة ${item.ar}`)} onClick={() => remove(item.id)}><X size={15} /></button></div>
         </li>
       })}</ol> : <div className="qa-empty-selection"><Pin size={20} /><p>{L('A clean slate. Choose your first shortcut below.', 'بداية جديدة. اختر أول اختصار من القائمة أدناه.')}</p></div>}
-      <button type="button" className="qa-text-button qa-reset" onClick={() => { setDraft([...DEFAULT_QUICK_ACCESS_IDS]); setAnnouncement(L('Suggested shortcuts restored', 'تمت استعادة الاختصارات المقترحة')) }}><RotateCcw size={13} />{L('Reset suggestions', 'استعادة المقترحات')}</button>
+      <button type="button" className="qa-text-button qa-reset" onClick={() => { setDraft([...SUGGESTED_QUICK_ACCESS_IDS]); setAnnouncement(L('Suggested shortcuts restored', 'تمت استعادة الاختصارات المقترحة')) }}><RotateCcw size={13} />{L('Reset suggestions', 'استعادة المقترحات')}</button>
     </section>
     <section className="qa-catalog" aria-label={L('Shortcut catalog', 'قائمة الاختصارات')}>
       <div className="qa-section-heading"><h3>{L('Explore shortcuts', 'استكشف الاختصارات')}</h3></div>

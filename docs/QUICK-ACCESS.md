@@ -1,6 +1,8 @@
-# Quick Access — classic IDGate v1.8.0
+# Quick Access — classic IDGate
 
 Open [IDGate](https://idgate-ng.vercel.app/) and sign in. Quick Access appears directly below Workspace in the left sidebar. On a phone, open the navigation menu at the top left (top right in Arabic).
+
+Quick Access starts empty until you choose your own shortcuts. Previously saved selections stay as you chose them.
 
 ## Customize your shortcuts
 
@@ -36,14 +38,14 @@ The main Workspace links remain above this section. English/Arabic labels follow
 
 ## Quick test for Hossam
 
-1. Add Digital Tawkeel and Saved posts, remove one suggestion and move a shortcut to the top. Save, reload and confirm the order.
-2. Open Directory and use its top-bar pin twice. Confirm it disappears and returns once in Quick Access.
+1. Start with the empty section. Add Digital Tawkeel and Saved posts, remove one, add it back and move a shortcut to the top. Save, reload and confirm the order.
+2. Open Directory from Settings and use its top-bar pin twice. Confirm it appears and disappears in Quick Access as you toggle it.
 3. Change the selection, then Cancel. Confirm your saved list is unchanged.
 4. Switch to an organization identity. Confirm your selection remains, with unavailable actions locked as appropriate.
 5. Sign in as another person and confirm they have their own list. Return to your account and confirm yours is restored.
 6. On iPhone Safari and Android Chrome, repeat add/remove/save through the navigation menu. Check Arabic, dark mode and portrait orientation.
 
-## Release verification
+## v1.8.0 verification
 
 Published December 13, 2026 at https://idgate-ng.vercel.app/. Application commit/tag: `db7382c` / `v1.8.0`. Deployment: `dpl_DZcoER3pLbiXud72ysKAw1Jfa85F`. The local review app on port 5173 was updated too.
 
