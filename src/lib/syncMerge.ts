@@ -5,10 +5,17 @@ export const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) 
 export function mergeWorld(base: SharedWorld, local: SharedWorld, remote: SharedWorld): { data: SharedWorld; conflicts: string[] } {
   const conflicts: string[] = []
   const merge = (before: any, mine: any, theirs: any, path: string): any => {
+    // The preference map did not exist before v1.8. Different users can still
+    // make their first selections independently against that older snapshot.
+    if (path === 'quickAccessByNormal' && before === undefined && mine && theirs &&
+      typeof mine === 'object' && typeof theirs === 'object' && !Array.isArray(mine) && !Array.isArray(theirs)) before = {}
     if (sameValue(mine, before)) return theirs
     if (sameValue(theirs, before) || sameValue(mine, theirs)) return mine
     const object = (value: any) => value !== null && typeof value === 'object' && !Array.isArray(value)
     if ([before, mine, theirs].every(Array.isArray)) {
+      // Shortcut arrays express order as well as membership. Concurrent changes
+      // to one person must be reviewed, not silently unioned or reordered.
+      if (path.startsWith('quickAccessByNormal.')) { conflicts.push(path); return mine }
       const all = [...before, ...mine, ...theirs]
       if (all.every(item => object(item) && typeof item.id === 'string')) {
         const index = (items: any[]) => new Map(items.map(item => [item.id, item]))

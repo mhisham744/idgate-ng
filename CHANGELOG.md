@@ -15,6 +15,15 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.8.0 — 2026-12-13
+Personal Quick Access for the classic app.
+
+- Quick Access returns below Workspace in the desktop sidebar and phone navigation. Each person can choose from 17 destinations, search in English or Arabic, add/remove shortcuts, change their order, clear the list or restore suggestions.
+- A pin button on supported pages adds or removes that page immediately. Saved choices reload for the signed-in person and remain consistent across their personal and organization identities.
+- Workspace permissions control which shortcuts can open without deleting the saved selection. Switching people or workspaces discards an open editor draft.
+- Preferences use existing shared sync. Different people’s edits merge independently; conflicting changes to one person’s ordered list are flagged for review. An open editor adopts new choices when untouched and preserves an edited draft for explicit resolution. Browser storage failures retain the draft and allow retry.
+- Responsive English/Arabic layouts support touch and keyboard use, light/dark themes and narrow phones without horizontal scrolling.
+
 ## v1.7.0 — 2026-12-12
 Concept Notes 13/17–15/17 and free shared-storage recovery.
 

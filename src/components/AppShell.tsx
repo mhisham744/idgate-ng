@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Home, MessageSquare, Bell, Wrench, Settings, ChevronDown, Globe, Sun, Moon, Menu, Search, Building2, UsersRound, WalletCards, BriefcaseBusiness, ArrowUpRight } from 'lucide-react'
+import { Home, MessageSquare, Bell, Wrench, Settings, ChevronDown, Globe, Sun, Moon, Menu, Search, Building2, UsersRound, WalletCards, BriefcaseBusiness, ArrowUpRight, Pin } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, useI18n } from '@/i18n'
 import { useTheme } from '@/theme'
@@ -8,12 +8,15 @@ import { Badge, cx, Sheet, Input } from '@/ui/primitives'
 import { useResolveActor } from '@/components/identity'
 import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
 import { SyncNotice } from '@/components/SyncNotice'
+import { QuickAccessManager, QuickAccessNav } from '@/components/QuickAccess'
 import { StatusBar } from '@/components/StatusBar'
 import { actorKey } from '@/lib/identity'
 import { useInboxScopeKeys, isUnreadFor, useMyInbox } from '@/lib/userScope'
 import { VerificationBadge } from '@/components/VerificationBadge'
 import { Brand } from '@/components/Brand'
 import { noteNeedsAttention } from '@/lib/notifications'
+import { QUICK_ACCESS_ITEMS } from '@/data/quickAccess'
+import { quickAccessAvailable } from '@/lib/quickAccess'
 
 const TABS = [
   { to: '/home', en: 'Overview', ar: 'نظرة عامة', icon: Home, key: 'home' },
@@ -97,6 +100,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const presence = useStore((s) => s.myPresence())
   const resolve = useResolveActor()
   const [switcherOpen, setSwitcherOpen] = useState(false)
+  const normalId = useStore(s => s.normalId)
+  const activeIdentity = active ? actorKey(active) : ''
+  const [quickAccessSource, setQuickAccessSource] = useState<'sidebar' | 'drawer' | null>(null)
+  const [shortcutsSaved, setShortcutsSaved] = useState(false)
+  const [shortcutError, setShortcutError] = useState(false)
+  const currentShortcut = QUICK_ACCESS_ITEMS.find(item => item.to === location.pathname)
+  const canPinPage = useStore(s => !!currentShortcut && quickAccessAvailable(currentShortcut, s))
+  const pagePinned = useStore(s => !!currentShortcut && s.selectedQuickAccess().includes(currentShortcut.id))
+  useEffect(() => { setQuickAccessSource(null); setShortcutsSaved(false) }, [normalId, activeIdentity])
+  useEffect(() => { if (shortcutsSaved) { const timer = setTimeout(() => setShortcutsSaved(false), 3000); return () => clearTimeout(timer) } }, [shortcutsSaved])
+  const closeQuickAccess = () => {
+    if (quickAccessSource === 'drawer') setMenuOpen(true)
+    setQuickAccessSource(null)
+  }
+  const togglePageShortcut = () => {
+    if (!currentShortcut || !canPinPage) return
+    const state = useStore.getState(), ids = state.selectedQuickAccess()
+    try {
+      state.setQuickAccess(ids.includes(currentShortcut.id) ? ids.filter(id => id !== currentShortcut.id) : [...ids, currentShortcut.id])
+      setShortcutError(false); setShortcutsSaved(true)
+    } catch { setShortcutError(true); setShortcutsSaved(true) }
+  }
 
   // Unread badges — scoped to the same identity set the screens use (inbox scope setting).
   const messages = useStore((s) => s.messages)
@@ -109,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const r = resolve(active)
 
   const wide = location.pathname.startsWith('/settings/entity/')
-  const page = [...DESTINATIONS, ...DETAIL_PAGES].find(item => item.to === location.pathname)
+  const page = [...TABS, ...QUICK_ACCESS_ITEMS, ...MORE, ...DETAIL_PAGES].find(item => item.to === location.pathname)
   const pageName = page ? L(page.en, page.ar) : wide ? L('Manage organization', 'إدارة الجهة') : L('Workspace', 'مساحة العمل')
   const withinPath = (path: string) => location.pathname === path || location.pathname.startsWith(path + '/')
   const selectedPath = location.pathname === '/directory' ? '/settings' : TABS.find(item => withinPath(item.to))?.to
@@ -151,6 +176,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="classic-account-top">{account}</div>
           <p className="classic-nav-caption">{L('Workspace', 'مساحة العمل')}</p>
           <nav aria-label={L('Main navigation', 'التنقل الرئيسي')}>{TABS.map(navLink)}</nav>
+          <QuickAccessNav onCustomize={() => { setShortcutsSaved(false); setQuickAccessSource('sidebar') }} onNavigate={() => setMenuOpen(false)} />
         </div>
         <div className="classic-sidebar-bottom">
           <div className="classic-sidebar-footer"><span>{L('Demo workspace', 'مساحة عمل تجريبية')}</span><ThemeToggle /><LangToggle /></div>
@@ -163,6 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="classic-breadcrumb-parent"><Link to="/home" className="classic-breadcrumb-home" aria-label={L('IDGate — go to Overview', 'IDGate — الانتقال إلى نظرة عامة')}>IDGate</Link><span aria-hidden>/</span></span><strong>{pageName}</strong>
           </div>
           <div className="classic-topbar-actions">
+            {currentShortcut && canPinPage && <button type="button" className="classic-icon-button classic-pin-page" aria-pressed={pagePinned} aria-label={pagePinned ? L(`Remove ${currentShortcut.en} from quick access`, `إزالة ${currentShortcut.ar} من الوصول السريع`) : L(`Add ${currentShortcut.en} to quick access`, `إضافة ${currentShortcut.ar} إلى الوصول السريع`)} title={pagePinned ? L('Remove from quick access', 'إزالة من الوصول السريع') : L('Add to quick access', 'إضافة إلى الوصول السريع')} onClick={togglePageShortcut}><Pin size={17} fill={pagePinned ? 'currentColor' : 'none'} /></button>}
             <button type="button" className="classic-search-button" aria-label={L('Search workspace', 'بحث في مساحة العمل')} onClick={() => { setQuery(''); setSearchOpen(true) }}><Search size={17} /><span>{L('Find a page', 'ابحث عن صفحة')}</span><kbd>⌘ K</kbd></button>
             <button type="button" className="classic-icon-button" aria-label={L('Open statements', 'فتح الإفادات')} onClick={() => navigate('/notifications')}><Bell size={19} />{pendingNotes > 0 && <span className="classic-unread-badge">{pendingNotes > 99 ? '99+' : pendingNotes}</span>}</button>
           </div>
@@ -182,6 +209,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Brand className="idgate-brand--sidebar" />
         {account}
         <nav className="classic-drawer-links">{TABS.map(navLink)}</nav>
+        <QuickAccessNav onCustomize={() => { setMenuOpen(false); setShortcutsSaved(false); setQuickAccessSource('drawer') }} onNavigate={() => setMenuOpen(false)} />
         <div className="classic-drawer-controls"><ThemeToggle /><LangToggle /></div>
       </Sheet>
       <Sheet open={searchOpen} onClose={() => setSearchOpen(false)} title={L('Find a page', 'ابحث عن صفحة')}>
@@ -189,6 +217,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="classic-quick-search">{DESTINATIONS.filter(item => (item.en + ' ' + item.ar).toLowerCase().includes(query.toLowerCase())).map(item => <button type="button" key={item.to} onClick={() => { setSearchOpen(false); navigate(item.to) }}><item.icon size={18} /><span>{L(item.en, item.ar)}</span><ArrowUpRight size={15} /></button>)}</div>
       </Sheet>
       <AccountSwitcher open={switcherOpen} onClose={() => setSwitcherOpen(false)} />
+      {quickAccessSource && <QuickAccessManager onClose={closeQuickAccess} onSaved={() => { closeQuickAccess(); setShortcutError(false); setShortcutsSaved(true) }} />}
+      {shortcutsSaved && <div className="qa-saved-toast" role={shortcutError ? 'alert' : 'status'}>{shortcutError ? L('Could not save this shortcut. Check your device storage and retry.', 'تعذر حفظ الاختصار. تحقق من مساحة تخزين الجهاز وحاول مجددًا.') : L('Quick access updated', 'تم تحديث الوصول السريع')}</div>}
     </div>
   )
 }

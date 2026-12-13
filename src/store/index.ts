@@ -40,6 +40,8 @@ import { buildSeed } from '@/data/seed'
 import type { AppData } from '@/data/seed'
 import { actorKey, colorFor, mergedPermission, uid } from '@/lib/identity'
 import { canManageEntity } from '@/lib/authorization'
+import { DEFAULT_QUICK_ACCESS_IDS } from '@/data/quickAccess'
+import { normalizeQuickAccessByNormal, normalizeQuickAccessIds } from '@/lib/quickAccess'
 import { TRANSACTIONS, makeInternalCode, nextInternalSeq, upgradeInternalCode } from '@/data/reference'
 import { useI18n } from '@/i18n'
 import { hasCompleteAssessment, isAssessmentNote, isAssessmentPastDeadline, isNoteClosed, isNotResponded, notificationDeadline, notificationPermission } from '@/lib/notifications'
@@ -135,6 +137,8 @@ interface State extends AppData {
   /** Egypt business-news service feed preference, keyed by normalId. On by default
    *  (people can opt out); 'auto' scope tailors headlines to the active personality's industry. */
   newsFeedByNormal: Record<string, { enabled: boolean; scope: 'auto' | 'all' }>
+  /** Ordered built-in shortcuts per signed-in person, shared across their identities. */
+  quickAccessByNormal: Record<string, string[]>
 
   // ── selectors ──────────────────────────────────────────────────────────────
   currentNormal: () => import('@/types').NormalCharacter | undefined
@@ -147,6 +151,8 @@ interface State extends AppData {
   inboxScope: () => 'unified' | 'active'
   /** The signed-in person's business-news feed preference (defaults to on/auto). */
   newsFeed: () => { enabled: boolean; scope: 'auto' | 'all' }
+  /** Stable saved/default reference; an explicit empty array means no shortcuts. */
+  selectedQuickAccess: () => string[]
   /** Presence for any actor — resolves the underlying person (host for virtuals). */
   presenceOf: (ref: ActorRef) => Presence
   entity: (id: string) => LegalEntity | undefined
@@ -194,6 +200,8 @@ interface State extends AppData {
   setNewsFeedEnabled: (v: boolean) => void
   /** Choose news relevance: 'auto' (by active personality's industry) or 'all'. */
   setNewsFeedScope: (v: 'auto' | 'all') => void
+  /** Save only this person's ordered choices. Availability filtering never changes them. */
+  setQuickAccess: (ids: string[]) => void
 
   /** Whether a person hosts (is actively linked to) a virtual entity. */
   isHostOf: (virtualId: string, normalId: string) => boolean
@@ -545,6 +553,7 @@ function uniqueRecipients(from: ActorRef, to: ActorRef[], cc?: ActorRef[], bcc?:
 export function normalizeData<T extends Record<string, any>>(data: T): T {
   if (!data) return data
   migrateDelegationShares(data)
+  ;(data as any).quickAccessByNormal = normalizeQuickAccessByNormal(data.quickAccessByNormal)
   if (Array.isArray(data.normals)) {
     ;(data as any).normals = data.normals.map((n: any) => {
       const searchName = (n.searchName ?? '').trim() || `${n.firstName ?? ''} ${n.surname ?? ''}`.trim()
@@ -574,6 +583,7 @@ export const useStore = create<State>()(
       presenceByNormal: { n_hossam: 'active', n_mohamed: 'busy', n_sara: 'away' },
       inboxScopeByNormal: {},
       newsFeedByNormal: {},
+      quickAccessByNormal: {},
 
       // ── selectors ────────────────────────────────────────────────────────────
       currentNormal: () => get().normals.find((n) => n.id === get().normalId),
@@ -599,6 +609,11 @@ export const useStore = create<State>()(
       newsFeed: () => {
         const { normalId, newsFeedByNormal } = get()
         return (normalId && newsFeedByNormal[normalId]) || DEFAULT_NEWS_PREFS
+      },
+      selectedQuickAccess: () => {
+        const { normalId, quickAccessByNormal } = get()
+        const selected = normalId ? quickAccessByNormal?.[normalId] : undefined
+        return Array.isArray(selected) ? selected : DEFAULT_QUICK_ACCESS_IDS
       },
       presenceOf: (ref) => {
         const me = get().normalId
@@ -874,6 +889,20 @@ export const useStore = create<State>()(
             [normalId]: { scope: s.newsFeedByNormal[normalId]?.scope ?? DEFAULT_NEWS_PREFS.scope, enabled: v },
           },
         }))
+      },
+      setQuickAccess: (ids) => {
+        const { normalId, normals, quickAccessByNormal } = get()
+        if (!normalId || !normals.some(person => person.id === normalId)) return
+        const selected = normalizeQuickAccessIds(ids)
+        const previous = quickAccessByNormal?.[normalId]
+        if (Array.isArray(previous) && previous.length === selected.length && previous.every((id, index) => id === selected[index])) return
+        try { set({ quickAccessByNormal: { ...quickAccessByNormal, [normalId]: selected } }) }
+        catch (error) {
+          // Zustand updates memory before persistence. Restore the visible
+          // preference if browser storage rejects the write, allowing a retry.
+          try { set({ quickAccessByNormal }) } catch { /* Memory is rolled back even if storage stays full. */ }
+          throw error
+        }
       },
       setNewsFeedScope: (v) => {
         if (!get().can('settings.news')) return
@@ -2438,6 +2467,7 @@ export const useStore = create<State>()(
           presenceByNormal: {},
           inboxScopeByNormal: {},
           newsFeedByNormal: {},
+          quickAccessByNormal: {},
         }),
     }),
     {
