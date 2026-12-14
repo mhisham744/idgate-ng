@@ -1,3 +1,4 @@
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Home, MessageSquare, Bell, Wrench, Settings, ChevronDown, Globe, Sun, Moon, Menu, Search, Building2, UsersRound, WalletCards, BriefcaseBusiness, ArrowUpRight, Pin } from 'lucide-react'
@@ -35,8 +36,13 @@ const MORE = [
 ] as const
 const DESTINATIONS = [...TABS, ...MORE]
 const DETAIL_PAGES = [
+  ...(CONCEPT_16_ENABLED ? [
+    { to: '/tools/idgate-pass', en: 'IDGate Pass', ar: 'تصريح IDGate' },
+    { to: '/tools/idgate-note', en: 'IDGate Note', ar: 'إفادة IDGate' },
+    { to: '/tools/advertising', en: 'Advertising', ar: 'الإعلان' },
+  ] : []),
   { to: '/settings/wallet', en: 'Identity wallet', ar: 'محفظة الهوية' },
-  { to: '/tools/idgate', en: 'IDGate Code', ar: 'رمز IDGate' },
+  { to: CONCEPT_16_ENABLED ? '/settings/idgate' : '/tools/idgate', en: 'IDGate Code', ar: 'رمز IDGate' },
   { to: '/tools/verify', en: 'Verify credential', ar: 'التحقق من البطاقة' },
   { to: '/tools/whatsapp', en: 'WhatsApp', ar: 'واتساب' },
   { to: '/tools/groups', en: 'Groups', ar: 'المجموعات' },

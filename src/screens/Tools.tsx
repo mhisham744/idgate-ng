@@ -22,6 +22,7 @@ import {
   SectionHeader,
   cx,
 } from '@/ui/primitives'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import { IDGateCodeCard } from '@/screens/IDGateCode'
 import {
   TRANSACTIONS,
@@ -41,7 +42,7 @@ const TOOL_ICONS: Partial<Record<TransactionKey, typeof Info>> = {
   'tool.publishing': FileText, 'tool.location': MapPin, 'tool.camera': Camera,
   'tool.videos': Video, 'tool.calculator': Calculator, 'tool.converter': ArrowLeftRight,
 }
-const WORKFLOW_TOOLS: TransactionKey[] = ['tool.createVacancy', 'tool.displayVacancy', 'tool.talentAcquisition']
+const WORKFLOW_TOOLS: TransactionKey[] = ['tool.createVacancy', 'tool.displayVacancy', 'tool.talentAcquisition', ...(CONCEPT_16_ENABLED ? ['tool.idgatePass', 'tool.idgateNote', 'tool.advertising'] as TransactionKey[] : [])]
 const HIDDEN_TOOLS: TransactionKey[] = ['tool.complaint', 'tool.meeting', 'tool.conference', 'tool.location', 'tool.camera', 'tool.videos', 'tool.calculator', 'tool.converter']
 
 export function Tools() {
@@ -70,13 +71,18 @@ export function Tools() {
   const toolTx = TRANSACTIONS.filter((tx) => tx.area === 'tools')
   // Credential/trust tools get their own section; keep them out of the generic list.
   const CRED_KEYS: TransactionKey[] = ['tool.wallet', 'tool.verifyCredential', 'tool.issueCredential', 'tool.requestToPay']
-  const genericToolTx = toolTx.filter((tx) => !CRED_KEYS.includes(tx.key) && !HIDDEN_TOOLS.includes(tx.key))
+  const genericToolTx = toolTx.filter((tx) => !CRED_KEYS.includes(tx.key) && !HIDDEN_TOOLS.includes(tx.key) && !(CONCEPT_16_ENABLED && tx.key === 'tool.publishing'))
   const canIssue = !!active && can('tool.issueCredential') && isVerifiedIssuer(active)
 
   // Recipients + groups are scoped to the acting account's Directory.
   const { options: recipientOptions, pickerGroups, expandGroup } = useRecipientSources()
 
   function openTool(key: TransactionKey) {
+    if (CONCEPT_16_ENABLED) {
+      if (key === 'tool.idgatePass') return navigate('/tools/idgate-pass')
+      if (key === 'tool.idgateNote') return navigate('/tools/idgate-note')
+      if (key === 'tool.advertising') return navigate('/tools/advertising')
+    }
     if (key === 'tool.createVacancy') return navigate('/tools/vacancies/create')
     if (key === 'tool.displayVacancy') return navigate('/tools/vacancies/find')
     if (key === 'tool.talentAcquisition') return navigate('/tools/talent')
@@ -127,7 +133,7 @@ export function Tools() {
               <FilePlus2 size={25} /><span><strong>{t('issueCredential')}</strong><small>{t('issueCredentialDesc')}</small></span><ArrowUpRight size={19} />
             </button>}
           </div>
-          {active?.kind === 'virtual' && <div className="cw-tools-identity"><IDGateCodeCard /></div>}
+          {!CONCEPT_16_ENABLED && active?.kind === 'virtual' && <div className="cw-tools-identity"><IDGateCodeCard /></div>}
         </section>
 
         <section className="cw-tools-secondary">

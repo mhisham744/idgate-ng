@@ -146,7 +146,8 @@ test('display-only organization access opens the correct section, prevents edits
  })
  expect(compatibility).toEqual({ personalTawkeel: true, legacyAdminTawkeel: true })
  await expect(page.getByRole('button', { name: 'New profile', exact: true })).toBeDisabled()
- await expect(page.locator('.classic-entity-tabs button')).toHaveCount(1)
+ // Marketing Services is visible to organization viewers, with editing separately authorized.
+ await expect(page.locator('.classic-entity-tabs button')).toHaveCount(2)
  await page.getByText('Read only QA', { exact: true }).click()
  const dialog = page.getByRole('dialog')
  await expect(dialog.getByRole('textbox', { name: 'Profile name *', exact: true })).toHaveAttribute('readonly', '')

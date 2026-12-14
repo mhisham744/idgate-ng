@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useStore } from '@/store'
 import { canManageEntity } from '@/lib/authorization'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { ENTITY_CLASS_OPTIONS, entityClassLabel, normalizeEntityClass } from '@/data/entityClasses'
 import { useLang, bl } from '@/i18n'
 import { STRUCTURE_LABELS } from '@/data/reference'
-import type { StructureKind } from '@/types'
+import type { EntityClass, StructureKind } from '@/types'
 import { useResolveActor } from '@/components/identity'
 import { Button, Field, Select } from '@/ui/primitives'
 
@@ -42,6 +44,7 @@ export function VirtualEntityForm({
 
   const [posId, setPosId] = useState(existing?.positionId ?? '')
   const [profId, setProfId] = useState(existing?.profileIds[0] ?? '')
+  const [entityClass, setEntityClass] = useState<EntityClass>(() => normalizeEntityClass(existing?.entityClass))
   const [nodes, setNodes] = useState<Partial<Record<StructureKind, string>>>(() => ({ ...(existing?.structure ?? {}) }))
 
   const save = () => {
@@ -59,6 +62,7 @@ export function VirtualEntityForm({
       updateVirtual(virtualId, {
         positionId: pos.id,
         positionName: pos.name,
+        ...(CONCEPT_16_ENABLED ? { entityClass } : {}),
         profileIds: profId ? [profId] : [],
         structure,
       })
@@ -67,6 +71,7 @@ export function VirtualEntityForm({
         entityId,
         positionId: pos.id,
         positionName: pos.name,
+        ...(CONCEPT_16_ENABLED ? { entityClass } : {}),
         structure,
         profileIds: profId ? [profId] : [],
         delegationSubjects: [],
@@ -81,6 +86,7 @@ export function VirtualEntityForm({
       // Reset so the next "Add" starts clean (prevents accidental duplicates).
       setPosId('')
       setProfId('')
+      setEntityClass('regular')
       setNodes({})
     }
     onDone?.()
@@ -104,6 +110,11 @@ export function VirtualEntityForm({
           ))}
         </Select>
       </Field>
+      {CONCEPT_16_ENABLED && <Field label={L('Entity Class', 'فئة الكيان')} required>
+        <Select value={entityClass} onChange={event => setEntityClass(event.target.value as EntityClass)}>
+          {ENTITY_CLASS_OPTIONS.map(option => <option key={option.value} value={option.value}>{L(option.en, option.ar)}</option>)}
+        </Select>
+      </Field>}
       <Field label={L('Profile', 'البروفايل')} required>
         <Select value={profId} onChange={(e) => setProfId(e.target.value)}>
           <option value="">—</option>
@@ -160,6 +171,7 @@ export function VirtualEntityDetail({ virtualId }: { virtualId: string }) {
 
   const rows: { label: string; value: string; mono?: boolean }[] = [
     { label: L('Position', 'الوظيفة'), value: v.positionName },
+    ...(CONCEPT_16_ENABLED ? [{ label: L('Entity Class', 'فئة الكيان'), value: entityClassLabel(v.entityClass, lang) }] : []),
     { label: L('Profile', 'البروفايل'), value: profileNames || '—' },
     ...STRUCTURE_KINDS.map((kind) => ({ label: bl(STRUCTURE_LABELS[kind], lang), value: nodeName(kind) })),
     { label: L('Position code', 'كود المنصب'), value: v.positionCode || '—', mono: true },

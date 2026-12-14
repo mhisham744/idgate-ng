@@ -22,6 +22,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useStore } from '@/store'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import { useLang, bl } from '@/i18n'
 import {
   ORG_TYPE_LABELS,
@@ -61,7 +62,7 @@ import {
 } from '@/ui/primitives'
 import type { Group } from '@/types'
 
-type Tab = 'structures' | 'profiles' | 'positions' | 'virtuals' | 'delegations'
+type Tab = 'structures' | 'profiles' | 'positions' | 'virtuals' | 'delegations' | 'marketing'
 const STRUCTURE_KINDS = Object.keys(STRUCTURE_LABELS) as StructureKind[]
 const ABILITIES: Ability[] = ['create', 'change', 'display', 'delete']
 const TAB_PERMISSIONS: Record<Tab, TransactionKey[]> = {
@@ -70,8 +71,9 @@ const TAB_PERMISSIONS: Record<Tab, TransactionKey[]> = {
   positions: ['admin.position.create', 'admin.position.display', 'admin.position.edit'],
   virtuals: ['admin.createVirtualAccount', 'admin.virtual.display', 'admin.virtual.edit', 'admin.virtual.block', 'admin.account.unlink', 'admin.account.block', 'admin.account.delegation.edit', 'admin.account.delegation.delete'],
   delegations: ['admin.delegation.create', 'admin.delegation.edit'],
+  marketing: ['admin.marketingServices.edit'],
 }
-const MANAGEMENT_PERMISSIONS: TransactionKey[] = ['admin.organization.display', ...Object.values(TAB_PERMISSIONS).flat()]
+const MANAGEMENT_PERMISSIONS: TransactionKey[] = ['admin.organization.display', ...Object.entries(TAB_PERMISSIONS).filter(([key]) => key !== 'marketing' || CONCEPT_16_ENABLED).flatMap(([, keys]) => keys)]
 
 export function EntityManage() {
   const { id } = useParams()
@@ -215,7 +217,8 @@ export function EntityManage() {
     { key: 'positions', label: t('positions'), n: entPositions.length },
     { key: 'virtuals', label: L('Virtual Entity', 'الكيان الافتراضي'), n: entVirtuals.length },
     { key: 'delegations', label: L('Delegations', 'التفويضات'), n: entDelegations.length },
-  ] as { key: Tab; label: string; n: number }[]).filter(item => TAB_PERMISSIONS[item.key].some(key => can(key)))
+    ...(CONCEPT_16_ENABLED ? [{ key: 'marketing', label: L('Marketing Services', 'الخدمات التسويقية') }] : []),
+  ] as { key: Tab; label: string; n?: number }[]).filter(item => item.key === 'marketing' || TAB_PERMISSIONS[item.key].some(key => can(key)))
   const visibleTab = tabs.some(item => item.key === tab) ? tab : tabs[0]?.key
 
   return (
@@ -272,7 +275,7 @@ export function EntityManage() {
       <div className="classic-entity-tabs">
         {tabs.map((tb) => (
           <Chip key={tb.key} active={visibleTab === tb.key} onClick={() => setTab(tb.key)}>
-            {tb.label} · {tb.n}
+            {tb.label}{tb.n != null && <> · {tb.n}</>}
           </Chip>
         ))}
       </div>
@@ -462,6 +465,8 @@ export function EntityManage() {
         <DelegationsTab L={L} entityId={id} delegations={entDelegations} addDelegation={addDelegation} updateDelegation={updateDelegation} />
       )}
 
+      {CONCEPT_16_ENABLED && visibleTab === 'marketing' && <MarketingServicesTab entityId={id} />}
+
       {/* profile create / edit */}
       <ProfileEditor open={profOpen} onClose={() => setProfOpen(false)} entityId={id} profile={profEdit} readOnly={!!profEdit && !can('admin.profile.edit')} />
 
@@ -523,6 +528,33 @@ export function EntityManage() {
 }
 
 // ── Structure card with add/remove ──────────────────────────────────────────────
+function MarketingServicesTab({ entityId }: { entityId: string }) {
+  const { isRtl } = useLang()
+  const L = (en: string, ar: string) => isRtl ? ar : en
+  const enabled = useStore(state => state.entity(entityId)?.marketingServices === true)
+  const canEdit = useStore(state => CONCEPT_16_ENABLED && canManageEntity(state, entityId, 'admin.marketingServices.edit'))
+  const [error, setError] = useState('')
+  const toggle = () => {
+    const state = useStore.getState()
+    if (!CONCEPT_16_ENABLED || !canManageEntity(state, entityId, 'admin.marketingServices.edit')) return
+    try {
+      state.updateEntity(entityId, { marketingServices: state.entity(entityId)?.marketingServices !== true })
+      setError('')
+    } catch { setError(L('This setting could not be saved. Please try again.', 'تعذر حفظ هذا الإعداد. يرجى المحاولة مرة أخرى.')) }
+  }
+  return <Card className="space-y-4 p-4">
+    <div><h3 className="text-sm font-bold text-slate-800">{L('Marketing Services', 'الخدمات التسويقية')}</h3><p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">{L('Allow authorized virtual accounts to send advertising and publishing posts for this organization.', 'السماح للحسابات الافتراضية المصرح لها بإرسال منشورات إعلانية ونشر المحتوى لهذه المؤسسة.')}</p></div>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+      <span className="text-sm font-semibold text-slate-700">{enabled ? L('Active', 'نشط') : L('Inactive', 'غير نشط')}</span>
+      <button type="button" role="switch" aria-label={L('Marketing Services', 'الخدمات التسويقية')} aria-checked={enabled} disabled={!canEdit} onClick={toggle} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-500 disabled:cursor-not-allowed disabled:opacity-50">
+        <span aria-hidden className={enabled ? 'relative h-6 w-10 rounded-full bg-gate-600' : 'relative h-6 w-10 rounded-full bg-slate-300'}><span className={'absolute top-0.5 start-0.5 h-5 w-5 rounded-full bg-light shadow transition-transform ' + (enabled ? 'translate-x-4 rtl:-translate-x-4' : '')} /></span>
+      </button>
+    </div>
+    {!canEdit && <p className="text-xs leading-relaxed text-slate-500">{L('Only an authorized organization administrator can change this setting.', 'يمكن لمسؤول المؤسسة المصرح له فقط تغيير هذا الإعداد.')}</p>}
+    {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+  </Card>
+}
+
 function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
     <div className="relative">

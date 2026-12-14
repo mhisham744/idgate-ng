@@ -1,3 +1,5 @@
+import { useShallow } from 'zustand/react/shallow'
+import { activeAuthorizedRole } from '@/lib/roleAccess'
 import { useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft, ArrowLeftRight, ScanLine, Wallet } from 'lucide-react'
@@ -15,7 +17,7 @@ import './classic-workspace.css'
  * The IDGate Code content as a standalone card — the QR badge for an active
  * virtual (position) identity that is LINKED (status 'active') to a personal
  * account. For a personal account, or an unlinked/blocked virtual, it renders
- * nothing. Reused by the /tools/idgate screen and embedded at the top of Tools.
+ * nothing. Reused by the dedicated identity page and Settings → Identity & access.
  */
 export function IDGateCodeCard() {
   const { t, isRtl } = useLang()
@@ -35,8 +37,8 @@ export function IDGateCodeCard() {
   // A shared virtual entity shows the SIGNED-IN holder's address, not the first linked person's.
   const hostId = vc ? hostFor(vc, {}, viewer) : null
   const host = hostId ? normals.find((n) => n.id === hostId) : undefined
-  const eligible =
-    active?.kind === 'virtual' && vc?.status === 'active' && can('tool.idgateCode') && !!vc && !!ent
+  const context = useStore(useShallow(s => ({ normalId: s.normalId, active: s.active, virtual: s.virtual, entity: s.entity, can: s.can, virtuals: s.virtuals, entities: s.entities, profiles: s.profiles })))
+  const eligible = !!activeAuthorizedRole(context, 'tool.idgateCode') && !!host && host.id === viewer
 
   // Personal accounts, and unlinked/blocked virtuals, show nothing here.
   if (!eligible) return null
@@ -140,8 +142,8 @@ export function IDGateCode() {
   const active = useStore((s) => s.active)
   const vc = useStore((s) => active?.kind === 'virtual' ? s.virtual(active.virtualId) : undefined)
   const ent = useStore((s) => vc ? s.entity(vc.entityId) : undefined)
-  const permitted = useStore((s) => s.can('tool.idgateCode'))
-  const eligible = active?.kind === 'virtual' && vc?.status === 'active' && permitted && !!ent
+  const context = useStore(useShallow(s => ({ normalId: s.normalId, active: s.active, virtual: s.virtual, entity: s.entity, can: s.can, virtuals: s.virtuals, entities: s.entities, profiles: s.profiles })))
+  const eligible = !!activeAuthorizedRole(context, 'tool.idgateCode')
   const [switcherOpen, setSwitcherOpen] = useState(false)
 
   const unavailableReason = active?.kind !== 'virtual'

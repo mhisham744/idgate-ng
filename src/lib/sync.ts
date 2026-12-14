@@ -27,6 +27,16 @@ function stripBinaries(value: any): any {
     .map(([key, item]) => [key, stripBinaries(item)]))
   return value
 }
+// An empty additive collection does not make an older snapshot dirty. Keep the
+// actual [] in snapshots so intentional removal of existing passes still syncs.
+function sameSyncedWorld(a: SharedWorld, b: SharedWorld): boolean {
+  const withoutEmptyPasses = (world: SharedWorld) => {
+    if (!Array.isArray(world.idgatePasses) || world.idgatePasses.length) return world
+    const { idgatePasses: _empty, ...rest } = world
+    return rest
+  }
+  return sameValue(withoutEmptyPasses(a), withoutEmptyPasses(b))
+}
 export function sharedSnapshot(): SharedWorld {
   return stripBinaries(Object.fromEntries(Object.entries(useStore.getState()).filter(([key, value]) => !['active', 'normalId', LOCAL_SYNC_REV].includes(key) && typeof value !== 'function')))
 }
@@ -127,13 +137,13 @@ export function startSync(): () => void {
         if (!remote.data) { recoveryRevision = remote.rev; initialized = true; phase('needs-recovery'); return }
         const data = readBackup(remote.data), mine = sharedSnapshot()
         if (unpairedBaseline) { phase('review-local'); return }
-        if (!baseline && hadSavedData && !sameValue(mine, data)) { phase('review-local'); return }
-        if (baseline && !sameValue(mine, baseline.data)) {
+        if (!baseline && hadSavedData && !sameSyncedWorld(mine, data)) { phase('review-local'); return }
+        if (baseline && !sameSyncedWorld(mine, baseline.data)) {
           const merged = mergeWorld(baseline.data, mine, data)
           if (merged.conflicts.length) { phase('conflict'); return }
           apply(merged.data); await saveBaseline(remote.rev, data)
         } else {
-          const merged = !baseline ? mergeWorld(initialLocal, mine, data) : { data, conflicts: [] }
+          const merged = mergeWorld(baseline?.data ?? initialLocal, mine, data)
           if (merged.conflicts.length) { phase('conflict'); return }
           apply(merged.data); await saveBaseline(remote.rev, data)
         }
@@ -141,7 +151,7 @@ export function startSync(): () => void {
       initialized = true
       if (stopped || !baseline) return
       const outgoing = sharedSnapshot()
-      if (!sameValue(outgoing, baseline.data)) {
+      if (!sameSyncedWorld(outgoing, baseline.data)) {
         persistLocal()
         phase('pending')
         const write = await request('PUT', { baseRev: baseline.rev, data: outgoing })
@@ -157,7 +167,7 @@ export function startSync(): () => void {
       }
       if (stopped) return
       failures = 0; nextAttemptAt = 0
-      phase(sameValue(sharedSnapshot(), baseline.data) ? 'synced' : 'pending')
+      phase(sameSyncedWorld(sharedSnapshot(), baseline.data) ? 'synced' : 'pending')
       schedule(useSyncStatus.getState().phase === 'pending' ? 800 : POLL_MS)
     } catch (error) {
       if (stopped) return
@@ -177,7 +187,7 @@ export function startSync(): () => void {
   const unsubscribe = useStore.subscribe(() => {
     if (stopped || applying) return
     const state = useSyncStatus.getState().phase
-    if (baseline && !sameValue(sharedSnapshot(), baseline.data) && !pausedPhases.includes(state)) {
+    if (baseline && !sameSyncedWorld(sharedSnapshot(), baseline.data) && !pausedPhases.includes(state)) {
       if (state !== 'offline') phase('pending')
       schedule(state === 'offline' ? Math.min(300_000, 15_000 * 2 ** Math.min(failures - 1, 5)) : 800)
     }
@@ -201,7 +211,7 @@ export function startSync(): () => void {
       apply(merged.data); await saveBaseline(rev, data)
       if (stopped) return false
       initialized = true; failures = 0; lastActivity = Date.now()
-      phase(merged.conflicts.length ? 'conflict' : sameValue(sharedSnapshot(), data) ? 'synced' : 'pending')
+      phase(merged.conflicts.length ? 'conflict' : sameSyncedWorld(sharedSnapshot(), data) ? 'synced' : 'pending')
       schedule(useSyncStatus.getState().phase === 'pending' ? 800 : POLL_MS)
       return true
     } catch (error) { phase(error instanceof StoragePersistenceError ? 'storage-error' : 'offline'); return false } finally { busy = false }

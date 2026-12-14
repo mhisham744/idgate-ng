@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { IDGateCodeCard } from '@/screens/IDGateCode'
 import { useLang, useI18n, UI_LANGS } from '@/i18n'
 import type { UiLang } from '@/i18n'
 import { useTheme } from '@/theme'
@@ -155,6 +157,8 @@ export function Settings() {
           <ChevronDown size={20} className="shrink-0 text-slate-400" />
         </button>
       </Card>
+
+      {CONCEPT_16_ENABLED && active?.kind === 'virtual' && <div className="mt-4" data-testid="settings-idgate-code"><IDGateCodeCard /></div>}
 
       <div className="cw-section-heading cw-settings-menu-heading"><h2>{L('Workspace & connections', 'مساحة العمل والعلاقات')}</h2></div>
       {/* Navigation */}

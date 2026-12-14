@@ -36,10 +36,17 @@ import type {
   VirtualCharacter,
   VirtualLink,
 } from '@/types'
+import { createIdGatePassActions, type IdGatePassActions } from '@/store/idgatePass'
+import type { IdGatePass } from '@/types/idgatePass'
+import { createAdvertisingActions, type AdvertisingActions } from '@/store/advertising'
 import { buildSeed } from '@/data/seed'
 import type { AppData } from '@/data/seed'
 import { actorKey, colorFor, mergedPermission, uid } from '@/lib/identity'
 import { canManageEntity } from '@/lib/authorization'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { activeAuthorizedRole } from '@/lib/roleAccess'
+import { IDGATE_NOTE_TYPES, idgateNoteRecipients, idgateNoteTypeLabel } from '@/lib/idgateNotes'
+import { ENTITY_CLASS_OPTIONS } from '@/data/entityClasses'
 import { DEFAULT_QUICK_ACCESS_IDS } from '@/data/quickAccess'
 import { normalizeQuickAccessByNormal, normalizeQuickAccessIds } from '@/lib/quickAccess'
 import { TRANSACTIONS, makeInternalCode, nextInternalSeq, upgradeInternalCode } from '@/data/reference'
@@ -121,7 +128,8 @@ export interface NewNormalInput {
   verification: import('@/types').VerificationInfo
 }
 
-interface State extends AppData {
+interface State extends AppData, IdGatePassActions, AdvertisingActions {
+  idgatePasses: IdGatePass[]
   /** Local-only revision paired with this persisted snapshot; never shared. */
   _localSyncBaseRev?: number
   delegationShares: DelegationShareRecord[]
@@ -303,6 +311,7 @@ interface State extends AppData {
   // ── notifications ─────────────────────────────────────────────────────────────
   createNotification: (n: {
     kind: NoteKind
+    idgateType?: Notification['idgateType']
     to: ActorRef[]
     subject: string
     body: string
@@ -317,7 +326,7 @@ interface State extends AppData {
     requiresSignature?: boolean
     /** Attach a payable EGP amount (Strategy edition). */
     payment?: { amountEGP: number }
-  }) => void
+  }) => string
   /** A recipient changes their own reaction (optionally with a clarification text). */
   respondNotification: (id: string, recipientKey: string, status: NoteStatus, text?: string) => void
   /** A valuation recipient sets their rating. */
@@ -553,6 +562,7 @@ function uniqueRecipients(from: ActorRef, to: ActorRef[], cc?: ActorRef[], bcc?:
 export function normalizeData<T extends Record<string, any>>(data: T): T {
   if (!data) return data
   migrateDelegationShares(data)
+  if (!Array.isArray(data.idgatePasses)) (data as any).idgatePasses = []
   ;(data as any).quickAccessByNormal = normalizeQuickAccessByNormal(data.quickAccessByNormal)
   if (Array.isArray(data.normals)) {
     ;(data as any).normals = data.normals.map((n: any) => {
@@ -565,7 +575,7 @@ export function normalizeData<T extends Record<string, any>>(data: T): T {
   if (Array.isArray(data.notifications)) {
     ;(data as any).notifications = data.notifications.map((note: Notification) => ({
       ...note,
-      needsResponse: note.kind === 'other' ? true : note.needsResponse,
+      needsResponse: note.kind === 'other' || (note.kind === 'idgate' && !!note.idgateType) ? true : note.needsResponse,
       recipients: note.recipients?.map((recipient) => isNotResponded(recipient) ? { ...recipient, notResponded: true } : recipient),
     }))
   }
@@ -576,6 +586,9 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       ...seed,
+      idgatePasses: [],
+      ...createIdGatePassActions(set, get),
+      ...createAdvertisingActions(set, get),
       delegationShares: [],
       normalId: null,
       active: null,
@@ -636,7 +649,7 @@ export const useStore = create<State>()(
         const host = ref.hostNormalId ?? (me && get().isHostOf(ref.virtualId, me) ? me : undefined)
         return host ? { kind: 'virtual', virtualId: ref.virtualId, hostNormalId: host } : { kind: 'virtual', virtualId: ref.virtualId }
       },
-      profilesForVirtual: (v) => get().profiles.filter((p) => v.profileIds.includes(p.id)),
+      profilesForVirtual: (v) => get().profiles.filter((p) => p.entityId === v.entityId && v.profileIds.includes(p.id)),
       can: (key, ability = 'create') => {
         const { active } = get()
         if (!active) return false
@@ -1294,11 +1307,17 @@ export const useStore = create<State>()(
       },
 
       // ── notifications ──────────────────────────────────────────────────────────
-      createNotification: ({ kind, to, subject, body, targetDate, targetTime, targetVenue, evalType, ballot, sections, attachments, requiresSignature, payment }) => {
+      createNotification: ({ kind, idgateType, to, subject, body, targetDate, targetTime, targetVenue, evalType, ballot, sections, attachments, requiresSignature, payment }) => {
         const { active } = get()
         if (!active || !get().can(notificationPermission(kind)) ||
-          (evalType && ['valuation', 'voting', 'election'].includes(kind) && !get().can(('tool.' + kind + '.' + evalType) as TransactionKey))) return
-        const RESPONSE = ['task', 'calendar', 'offer', 'voting', 'event', 'training', 'tender', 'meeting', 'conference', 'valuation', 'election', 'other']
+          (evalType && ['valuation', 'voting', 'election'].includes(kind) && !get().can(('tool.' + kind + '.' + evalType) as TransactionKey))) return ''
+        if (kind === 'idgate') {
+          if (!CONCEPT_16_ENABLED || !activeAuthorizedRole(get(), 'tool.idgateNote') || !IDGATE_NOTE_TYPES.some(item => item.value === idgateType) || !body.trim() || body.trim().length > 10000) return ''
+          to = idgateNoteRecipients(get())
+          subject = L2('IDGate Note · ', 'إفادة IDGate · ') + idgateNoteTypeLabel(idgateType, useI18n.getState().lang === 'ar')
+          body = body.trim()
+        }
+        const RESPONSE = ['task', 'calendar', 'offer', 'voting', 'event', 'training', 'tender', 'meeting', 'conference', 'valuation', 'election', 'other', 'idgate']
         const cleanBallot = ballot?.map((b) => b.trim()).filter(Boolean)
         const cleanSections = sections
           ?.map((s) => ({ name: s.name?.trim() || undefined, max: Math.max(1, s.max || 1), options: [...new Set(s.options.map((o) => o.trim()).filter(Boolean))] }))
@@ -1311,10 +1330,11 @@ export const useStore = create<State>()(
           ...(cleanSections && cleanSections.length ? { sectionChoices: cleanSections.map(() => [] as string[]) } : {}),
           ...(payment && payment.amountEGP > 0 ? { payment: { status: 'unpaid' as const } } : {}),
         }))
-        if (!recipients.length) return
+        if (!recipients.length) return ''
         const note: Notification = {
           id: uid('nt'),
           kind,
+          ...(kind === 'idgate' ? { idgateType } : {}),
           from: get().stamp(active as ActorRef),
           to: recipients.map((r) => r.ref),
           subject,
@@ -1337,7 +1357,13 @@ export const useStore = create<State>()(
           readBy: [],
           history: [],
         }
-        set((s) => ({ notifications: [note, ...s.notifications] }))
+        const previous = get().notifications
+        try { set({ notifications: [note, ...previous] }) }
+        catch (error) {
+          try { set({ notifications: previous }) } catch { /* In-memory rollback still applies if storage remains unavailable. */ }
+          throw error
+        }
+        return note.id
       },
       respondNotification: (id, recipientKey, status, text) => {
         const { active } = get()
@@ -2012,13 +2038,17 @@ export const useStore = create<State>()(
       // ── master data ─────────────────────────────────────────────────────────────
       registerEntity: (e) => {
         if (!get().can('settings.registerOrganization')) return ''
+        if (e.marketingServices !== undefined && (!CONCEPT_16_ENABLED || typeof e.marketingServices !== 'boolean')) return ''
         const id = uid('e')
         const entity: LegalEntity = { ...e, id, status: e.status ?? 'draft' }
         set((s) => ({ entities: [...s.entities, entity] }))
         return id
       },
-      updateEntity: (id, patch) =>
-        set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, ...patch } : e)) })),
+      updateEntity: (id, patch) => {
+        if (Object.prototype.hasOwnProperty.call(patch, 'marketingServices') &&
+          (!CONCEPT_16_ENABLED || typeof patch.marketingServices !== 'boolean' || !canManageEntity(get(), id, 'admin.marketingServices.edit'))) return
+        set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, ...patch } : e)) }))
+      },
       discardDraftEntity: (id) => {
         const e = get().entities.find((x) => x.id === id)
         if (!e || e.status !== 'draft' || e.adminNormalId !== get().normalId) return
@@ -2118,6 +2148,7 @@ export const useStore = create<State>()(
         set((s) => ({ positions: s.positions.map((p) => (p.id === id ? { ...p, name } : p)) })),
       removePosition: (id) => set((s) => ({ positions: s.positions.filter((p) => p.id !== id) })),
       addVirtual: (v) => {
+        if (v.entityClass !== undefined && (!CONCEPT_16_ENABLED || !ENTITY_CLASS_OPTIONS.some(item => item.value === v.entityClass) || !canManageEntity(get(), v.entityId, 'admin.createVirtualAccount'))) return ''
         const id = uid('v')
         const links: VirtualLink[] = v.links ?? (v.linkedNormalId ? [{ normalId: v.linkedNormalId, status: 'active', connectedAt: new Date().toISOString() }] : [])
         const vc: VirtualCharacter = {
@@ -2132,6 +2163,7 @@ export const useStore = create<State>()(
       },
       updateVirtual: (id, patch) => {
         if (!canManageEntity(get(), get().virtual(id)?.entityId, 'admin.virtual.edit')) return
+        if (Object.prototype.hasOwnProperty.call(patch, 'entityClass') && (!CONCEPT_16_ENABLED || !ENTITY_CLASS_OPTIONS.some(item => item.value === patch.entityClass))) return
         set((s) => ({ virtuals: s.virtuals.map((v) => (v.id === id ? { ...v, ...patch, id: v.id, entityId: v.entityId } : v)) }))
         get().refreshDelegationShares()
       },
@@ -2460,6 +2492,7 @@ export const useStore = create<State>()(
           credentials: [],
           tawkeels: [],
           delegationShares: [],
+          idgatePasses: [],
           follows: [],
           normalId: null,
           active: null,

@@ -12,6 +12,10 @@ import { Messages } from '@/screens/Messages'
 import { Notifications } from '@/screens/Notifications'
 import { Tools } from '@/screens/Tools'
 import { IDGateCode } from '@/screens/IDGateCode'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { IDGatePass } from '@/screens/IDGatePass'
+import { IDGateNote } from '@/screens/IDGateNote'
+import { Advertising } from '@/screens/Advertising'
 import { Vacancies } from '@/screens/Vacancies'
 import { FindVacancy } from '@/screens/FindVacancy'
 import { TalentAcquisition } from '@/screens/TalentAcquisition'
@@ -41,7 +45,13 @@ function Shell() {
         <Route path="/messages" element={<Messages />} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/tools" element={<Tools />} />
-        <Route path="/tools/idgate" element={<IDGateCode />} />
+        <Route path="/tools/idgate" element={CONCEPT_16_ENABLED ? <Navigate to="/settings/idgate" replace /> : <IDGateCode />} />
+        <Route path="/settings/idgate" element={<IDGateCode />} />
+        {CONCEPT_16_ENABLED && <>
+          <Route path="/tools/idgate-pass" element={<IDGatePass />} />
+          <Route path="/tools/idgate-note" element={<IDGateNote />} />
+          <Route path="/tools/advertising" element={<Advertising />} />
+        </>}
         <Route path="/tools/vacancies" element={<Navigate to="/tools/vacancies/find" replace />} />
         <Route path="/tools/vacancies/create" element={<Vacancies mode="create" />} />
         <Route path="/tools/vacancies/find" element={<FindVacancy />} />

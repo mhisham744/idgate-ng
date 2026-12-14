@@ -17,6 +17,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useStore } from '@/store'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import { grantedAuthorizationCount } from '@/data/authorization'
 import { useLang, bl } from '@/i18n'
 import {
@@ -121,6 +122,7 @@ export function EntityWizard() {
   const [legalType, setLegalType] = useState<LegalEntityType | ''>(resumeEnt?.legalEntityType ?? '')
   const [industry, setIndustry] = useState<Industry | ''>(resumeEnt?.mainIndustry ?? '')
   const [country, setCountry] = useState<Country | ''>(resumeEnt?.countryOfRegistration ?? '')
+  const [marketingServices, setMarketingServices] = useState(resumeEnt?.marketingServices === true)
   // The chosen Administrator is mirrored in the URL (?admin=) so resuming at step 7/8 keeps it;
   // the three lookup fields are re-filled from that person so the match still holds.
   const resumeAdmin = resumeEnt ? normals.find((n) => n.id === params.get('admin')) : undefined
@@ -179,6 +181,7 @@ export function EntityWizard() {
       countryOfRegistration: (country || 'Egypt') as Country,
       domain: domain.trim().slice(0, 20),
       logoColor: colorFor(cName),
+      ...(CONCEPT_16_ENABLED ? { marketingServices } : {}),
     }
   }
   function ensureEntity(): string {
@@ -306,6 +309,13 @@ export function EntityWizard() {
               ))}
             </Select>
           </Field>
+          {CONCEPT_16_ENABLED && <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="min-w-0"><div className="text-sm font-semibold text-slate-800">{L('Marketing Services', 'الخدمات التسويقية')}</div><p className="mt-1 text-xs leading-relaxed text-slate-500">{L('Allow authorized accounts to send advertising and publishing posts.', 'السماح للحسابات المصرح لها بإرسال منشورات إعلانية ونشر المحتوى.')}</p></div>
+            <button type="button" role="switch" aria-label={L('Marketing Services', 'الخدمات التسويقية')} aria-checked={marketingServices} onClick={() => setMarketingServices(value => !value)} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-xs font-semibold text-gate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gate-500">
+              <span aria-hidden className={marketingServices ? 'relative h-6 w-10 rounded-full bg-gate-600' : 'relative h-6 w-10 rounded-full bg-slate-300'}><span className={'absolute top-0.5 start-0.5 h-5 w-5 rounded-full bg-light shadow transition-transform ' + (marketingServices ? 'translate-x-4 rtl:-translate-x-4' : '')} /></span>
+              {marketingServices ? L('Active', 'نشط') : L('Inactive', 'غير نشط')}
+            </button>
+          </div>}
           {ent && (
             <div className="rounded-2xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
               {L('Draft saved. Continue to build the structure.', 'تم حفظ المسودة. تابع لبناء الهيكل.')}
@@ -385,6 +395,7 @@ export function EntityWizard() {
                 entityId,
                 positionId: posId,
                 positionName: 'Administrator',
+                ...(CONCEPT_16_ENABLED ? { entityClass: 'org-admin' as const } : {}),
                 structure: {},
                 profileIds: [profId],
                 delegationSubjects: [],

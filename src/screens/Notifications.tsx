@@ -1,3 +1,5 @@
+import { useSearchParams } from 'react-router-dom'
+import { idgateNoteTypeLabel } from '@/lib/idgateNotes'
 import { useEffect, useMemo, useState } from 'react'
 import '@/classic-communications.css'
 import {
@@ -147,7 +149,10 @@ export function Notifications() {
 
   const [openId, setOpenId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [folder, setFolder] = useState<Folder>('inbox')
+  const [searchParams] = useSearchParams()
+  const requestedFolder = searchParams.get('folder')
+  const [folder, setFolder] = useState<Folder>(() => FOLDERS.some(f => f.key === requestedFolder) ? requestedFolder as Folder : 'inbox')
+  useEffect(() => { if (FOLDERS.some(f => f.key === requestedFolder)) setFolder(requestedFolder as Folder) }, [requestedFolder])
   const [advOpen, setAdvOpen] = useState(false)
   const [adv, setAdv] = useState<AdvCriteria>(EMPTY_ADV)
 
@@ -472,6 +477,7 @@ function NoteCard({
         <div className="classic-note-card-kinds">
           {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />}
           <Badge tone="gate">{bl(NOTE_KIND_LABELS[note.kind], lang)}</Badge>
+          {note.kind === 'idgate' && note.idgateType && <Badge tone="slate">{idgateNoteTypeLabel(note.idgateType, isRtl)}</Badge>}
           <Badge tone={isSender ? 'violet' : 'teal'}>{isSender ? t('sent') : t('received')}</Badge>
           {note.frozen && (
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
@@ -643,6 +649,7 @@ function NoteThreadSheet({
         <div className="space-y-2 rounded-2xl bg-slate-50 p-3">
           <div className="flex items-center justify-between gap-2">
             <Badge tone="gate">{bl(NOTE_KIND_LABELS[note.kind], lang)}</Badge>
+          {note.kind === 'idgate' && note.idgateType && <Badge tone="slate">{idgateNoteTypeLabel(note.idgateType, isRtl)}</Badge>}
             {note.frozen && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
                 <Lock size={12} /> {t('frozen')}

@@ -104,6 +104,7 @@ export type TransactionKey =
   | 'settings.news'
   | 'settings.unifiedInbox'
   | 'admin.organization.display'
+  | 'admin.marketingServices.edit'
   | 'admin.structure.create'
   | 'admin.structure.display'
   | 'admin.structure.edit'
@@ -308,6 +309,8 @@ export interface LegalEntity {
   managingDirectorNormalId?: string
   /** Registry verification (Strategy edition) — simulated GAFI commercial-register / ETA tax check. */
   verification?: { status: 'unverified' | 'verified'; authority?: 'GAFI' | 'ETA'; verifiedAt?: string }
+  /** Organization opt-in for advertising/publication services; missing means inactive. */
+  marketingServices?: boolean
   logoColor: string
 }
 
@@ -424,11 +427,15 @@ export interface DelegationShareRecord {
  * A Virtual Character = a Position instance placed within the four structures,
  * granted a profile & delegation, optionally LINKED to natural persons (hosts).
  */
+export type EntityClass = 'org-admin' | 'com-admin' | 'business-admin' | 'hr-admin' | 'advance' | 'core' | 'regular'
+
 export interface VirtualCharacter {
   id: string
   entityId: string
   positionId: string
   positionName: string
+  /** Classification only: profiles continue to determine authority. Missing means Regular. */
+  entityClass?: EntityClass
   // one node id chosen from each structure
   structure: {
     corporate?: string
@@ -537,6 +544,8 @@ export interface Post {
   id: string
   author: ActorRef
   body: string
+  /** Concept16: targeted campaign metadata; durable media is kept outside shared state. */
+  advertising?: import('./advertising').AdvertisingPost
   /** Optional attached image (in-session dataUrl; stripped before persist like attachments). */
   image?: string
   /** Optional shared article (link-preview card). */
@@ -591,6 +600,8 @@ export interface Message {
   deletedBy?: string[]
   /** System-generated (auto-sent, non-editable) — e.g. delegation-share or admin hand-over notices. */
   system?: boolean
+  /** Linked IDGate Pass; QR details are durable records rather than attachment blobs. */
+  idgatePassId?: string
   /** Scheduled send: ISO time the message is delivered. While in the future the
    *  message is NOT delivered (only the sender sees it, in "Scheduled"). */
   scheduledAt?: string
@@ -732,6 +743,8 @@ export interface NoteRecipient {
 export interface Notification {
   id: string
   kind: NoteKind
+  /** IDGate Note subtype; follows the ordinary task-note lifecycle. */
+  idgateType?: 'notification' | 'requirements' | 'complaint'
   from: ActorRef
   to: ActorRef[]
   subject: string

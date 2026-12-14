@@ -15,6 +15,17 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.9.0 — 2026-12-14
+Requirement 16: organization communication and targeted publishing, with a reversible release.
+
+- IDGate Code moves into Settings → Identity & access after the address. Existing saved shortcuts and old links still open the code. Publishing Note is hidden from Tools.
+- Authorized virtual accounts issue One Entry or Multiple Entry passes with inclusive date ranges, an exact recipient address, a QR code delivered by a private no-reply message, and a status log with an active-only filter.
+- Virtual entities gain an Entity Class. Organization setup and a management tab after Delegations gain Marketing Services, inactive by default, with a dedicated scoped edit permission.
+- IDGate Note sends Notification, Requirements or Complaint descriptions to reachable active Com. Admin. accounts, with the existing task-note response and closure lifecycle.
+- Advertising supports Advertising/Publishing posts, Directory accounts/groups/nodes, required demographic filters, optional education/career criteria, images and videos up to 10 seconds, and automatic Post Store saving. Marketing Services and role authorization are required at send time.
+- Campaign media uses an additive bounded Neon table, immutable URLs and Safari byte ranges; files stay out of shared-state polling. Files are limited to 3 MiB and the shared media allowance is 48 MiB, without a paid upgrade.
+- A build-time feature switch hides requirement 16 without deleting its records. Persistence version stays unchanged; older snapshots and concurrent first-pass creation preserve the new collection. Role permission profiles must belong to the same organization.
+
 ## v1.8.1 — 2026-12-13
 
 - Quick Access starts empty for users who have not chosen shortcuts. Existing saved selections are preserved; suggested shortcuts are available only through the explicit Reset suggestions action.

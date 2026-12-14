@@ -1,3 +1,4 @@
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import {
   Bookmark, BriefcaseBusiness, Building2, Fingerprint, Info, Link2, Network,
   Plus, ScanLine, ScrollText, Search, ShieldCheck, UserRound, UsersRound, WalletCards,
@@ -27,7 +28,7 @@ const items = [
   { id: 'talent-search', to: '/tools/talent', en: 'Talent Acquisition', ar: 'استقطاب المواهب', descriptionEn: 'Find people by their experience and skills.', descriptionAr: 'البحث عن الأشخاص حسب خبراتهم ومهاراتهم.', group: 'tools', icon: Search },
   { id: 'wallet', to: '/tools/wallet', en: 'Identity wallet', ar: 'محفظة الهوية', descriptionEn: 'View and present your credentials.', descriptionAr: 'عرض شهاداتك وتقديمها.', group: 'identity', icon: WalletCards },
   { id: 'verify-credential', to: '/tools/verify', en: 'Verify credential', ar: 'التحقق من الشهادة', descriptionEn: 'Scan or paste a credential to verify it.', descriptionAr: 'مسح شهادة أو لصقها للتحقق منها.', group: 'identity', icon: ScanLine },
-  { id: 'idgate-code', to: '/tools/idgate', en: 'IDGate Code', ar: 'رمز IDGate', descriptionEn: 'Show the code for your current virtual identity.', descriptionAr: 'عرض الرمز الخاص بهويتك الافتراضية الحالية.', group: 'identity', icon: Fingerprint },
+  { id: 'idgate-code', to: CONCEPT_16_ENABLED ? '/settings/idgate' : '/tools/idgate', en: 'IDGate Code', ar: 'رمز IDGate', descriptionEn: 'Show the code for your current virtual identity.', descriptionAr: 'عرض الرمز الخاص بهويتك الافتراضية الحالية.', group: 'identity', icon: Fingerprint },
   { id: 'personal-account', to: '/settings/personal', en: 'Personal account', ar: 'الحساب الشخصي', descriptionEn: 'Update your information and privacy choices.', descriptionAr: 'تحديث معلوماتك وخيارات الخصوصية.', group: 'identity', icon: UserRound },
   { id: 'tawkeel', to: '/settings/tawkeel', en: 'Digital Tawkeel', ar: 'التوكيل الرقمي', descriptionEn: 'Review Tawkeels granted by or to this identity.', descriptionAr: 'مراجعة التوكيلات الممنوحة من هذه الهوية أو لها.', group: 'identity', icon: ScrollText },
   { id: 'organizations', to: '/settings/entities', en: 'Organizations', ar: 'المؤسسات', descriptionEn: 'Open the organizations you administer or lead.', descriptionAr: 'فتح المؤسسات التي تتولى إدارتها أو قيادتها.', group: 'organization', icon: Building2 },

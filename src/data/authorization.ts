@@ -1,5 +1,6 @@
 import type { PermissionSet, Profile, TransactionKey } from '@/types'
 import type { BL } from '@/data/reference'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 
 export interface AuthorizationItem { id: string; label: BL; key?: TransactionKey; children?: AuthorizationItem[] }
 export interface AuthorizationSection { id: string; label: BL; items: AuthorizationItem[] }
@@ -54,6 +55,7 @@ export const AUTHORIZATION_SECTIONS: AuthorizationSection[] = [
    leaf('admin.account.unlink', 'Unlink Virtual Account', 'إلغاء ربط حساب افتراضي'), leaf('admin.account.block', 'Block / Unblock Virtual Account', 'حظر / إلغاء حظر حساب افتراضي'),
    leaf('admin.account.delegation.edit', 'Edit Delegation in Virtual Account', 'تعديل تفويض الحساب الافتراضي'), leaf('admin.account.delegation.delete', 'Delete Delegation in Virtual Account', 'حذف تفويض الحساب الافتراضي'),
    leaf('admin.delegation.create', 'Create delegation', 'إنشاء تفويض'), leaf('admin.delegation.edit', 'Edit Delegation', 'تعديل تفويض'),
+   ...(CONCEPT_16_ENABLED ? [leaf('admin.marketingServices.edit', 'Edit Marketing Services', 'تعديل خدمات التسويق')] : []),
   ], 'settings.registerOrganization'),
   leaf('admin.createLinkRequest', 'Create Link Request', 'إنشاء طلب ربط'), leaf('admin.acceptLinkRequest', 'Accept Link Request', 'قبول طلب ربط'),
   leaf('tool.contactRequest', 'Create Contact Request', 'إنشاء طلب تواصل'),
@@ -81,6 +83,7 @@ const inherited: Partial<Record<TransactionKey, [TransactionKey, (keyof Permissi
  'tool.contactRequest': ['admin.createLinkRequest'], 'tool.delegationDisplay': ['admin.changeVirtualAccount', 'display'],
  'tool.tawkeel': ['admin.changeVirtualAccount', 'create'],
  'admin.organization.display': ['admin.changeVirtualAccount', 'display'],
+ 'admin.marketingServices.edit': ['admin.changeVirtualAccount', 'change'],
  'admin.structure.create': ['admin.changeVirtualAccount', 'change'], 'admin.structure.display': ['admin.changeVirtualAccount', 'display'], 'admin.structure.edit': ['admin.changeVirtualAccount', 'change'],
  'admin.profile.create': ['admin.changeVirtualAccount', 'change'], 'admin.profile.display': ['admin.changeVirtualAccount', 'display'], 'admin.profile.edit': ['admin.changeVirtualAccount', 'change'],
  'admin.position.create': ['admin.changeVirtualAccount', 'change'], 'admin.position.display': ['admin.changeVirtualAccount', 'display'], 'admin.position.edit': ['admin.changeVirtualAccount', 'change'],

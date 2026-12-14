@@ -22,6 +22,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useStore } from '@/store'
+import { IDGatePassCard } from '@/components/IDGatePassCard'
+import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import { isDelivered, sentAt, useInboxScopeKeys } from '@/lib/userScope'
 import { useLang } from '@/i18n'
 import { actorKey, relativeTime } from '@/lib/identity'
@@ -879,6 +881,7 @@ function ThreadSheet({
                 {mine && <RecipientLine label={t('bcc')} refs={m.bcc} addr={addr} />}
               </dl>
               <div className="classic-mail-msg-body">{m.body}</div>
+              {CONCEPT_16_ENABLED && m.idgatePassId && <IDGatePassCard passId={m.idgatePassId} />}
               {m.attachments && m.attachments.length > 0 && (
                 <div className="classic-mail-msg-attachments">
                   {m.attachments.map((a) => <AttachmentChip key={a.id} att={a} openLabel={t('openAttachment')} />)}

@@ -4,11 +4,13 @@ import { MessageCircle, Forward, Bookmark, Send, ThumbsUp, ThumbsDown, Smile, Fr
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
 import { actorKey, relativeTime } from '@/lib/identity'
+import { validAdvertisingMedia } from '@/lib/advertising'
 import { useResolveActor } from '@/components/identity'
 import { PresenceAvatar } from '@/components/AccountSwitcher'
 import { LinkCard } from '@/components/LinkCard'
 import { MessageComposer } from '@/components/MessageComposer'
 import type { ActorRef, Post, PostComment, ReactionKind } from '@/types'
+import type { AdvertisingPost } from '@/types/advertising'
 import { REACTION_ORDER } from '@/types'
 import { cx, Button, Card, Textarea, Sheet, Modal } from '@/ui/primitives'
 
@@ -171,6 +173,8 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
           <Linkify text={post.body} />
         </p>
       )}
+      {post.advertising && <div className="inline-flex rounded-md bg-gate-50 px-2 py-1 text-[10px] font-semibold text-gate-700">{post.advertising.type === 'publishing' ? L('Publishing', 'نشر') : L('Advertising', 'إعلان')}</div>}
+      {post.advertising && <AdvertisingAttachment data={post.advertising} />}
 
       {original && <EmbeddedPost source={original} />}
       {!original && post.link && <LinkCard link={post.link} />}
@@ -302,6 +306,14 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
   )
 }
 
+function AdvertisingAttachment({ data }: { data: AdvertisingPost }) {
+  const { isRtl } = useLang(), media = data.media
+  if (!media || !validAdvertisingMedia(media)) return null
+  return media.kind === 'video'
+    ? <video src={media.url} controls playsInline preload="metadata" aria-label={isRtl ? 'فيديو المنشور' : 'Post video'} className="block max-h-96 w-full rounded-2xl bg-slate-100 object-contain" />
+    : <img src={media.url} alt={data.title} loading="lazy" className="block max-h-96 w-full rounded-2xl bg-slate-100 object-contain" />
+}
+
 /** The original post inside a share. */
 function EmbeddedPost({ source }: { source: NonNullable<Post['sharedFrom']> }) {
   const { lang, isRtl } = useLang()
@@ -324,6 +336,7 @@ function EmbeddedPost({ source }: { source: NonNullable<Post['sharedFrom']> }) {
       </div>
       {source.body && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 [overflow-wrap:anywhere]"><Linkify text={source.body} /></p>}
       {source.link && <div className="mt-2"><LinkCard link={source.link} /></div>}
+      {live?.advertising && <div className="mt-2"><AdvertisingAttachment data={live.advertising} /></div>}
       {image && <img src={image} alt={isRtl ? 'صورة مرفقة' : 'Attached image'} className="mt-2 max-h-56 w-full rounded-xl object-cover" />}
     </div>
   )
