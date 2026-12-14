@@ -53,7 +53,16 @@ Repeat checks from the project root:
     VITE_CONCEPT_16_ENABLED=false npx vite build --outDir /tmp/idgate-concept16-off-build
     node tests/concept16-rollback.mjs
 
-Browser fixtures are isolated and shared-state requests are intercepted. Media checks use an in-memory PostgreSQL instance and mocked upload endpoints; no sample records or binary uploads are written to the live workspace. Hosted staging and promotion evidence is recorded after publication.
+Browser fixtures are isolated and shared-state requests are intercepted. Media checks use an in-memory PostgreSQL instance and mocked upload endpoints; no sample records or binary uploads are written to the live workspace. Hosted release verification, December14,2026:
+
+- Application commit **7ac9864**, release tag **v1.9.0**, branch **feature/concept-16**.
+- Promoted deployment **dpl_Echbko28gADv96J5JKED4SnjbkLj**: https://idgate-j4ajmrk37-mhisham744s-projects.vercel.app. Public classic link: https://idgate-ng.vercel.app/.
+- **Eight hosted compiled journeys passed**: four requirement-16 journeys and four baseline sign-in/navigation/mobile/Excel-export journeys, in Chromium/WebKit at1440px and320px. The staged build was promoted unchanged. Received Pass QR appears before its duplicated message details for quick phone access.
+- Public version is1.9.0, build1797290113662. Shared API GET returned200 with the existing workspace at revision77; unchanged polling returned304 with zero body; legacy protocol returned428; invalid media IDs returned400.
+- The shared workspace hash remains e3914fd29af974f6a2f91d556f678f181b963cd3a00640e79c1cf5a62360620e, identical to the private baseline backup. Release testing did not change shared data or send real communications.
+- The deployment's five-minute runtime-error query returned zero records. This is a limited observation window, not a guarantee against future failures.
+
+Hosted evidence: /tmp/idgate-concept16-staged/results.json, /tmp/idgate-concept16-staged-baseline/results.json, /tmp/idgate-concept16-live-check.json and /tmp/idgate-concept16-runtime-errors.jsonl.
 
 Physical iPhone and Android hardware acceptance remains Hossam's final check. Chromium/WebKit touch and viewport emulation is supporting evidence. The app retains its existing client demo identity model; this release does not introduce a new production authentication system.
 

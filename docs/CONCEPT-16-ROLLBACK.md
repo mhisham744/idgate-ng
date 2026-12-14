@@ -1,6 +1,6 @@
 # Requirement 16 release and rollback
 
-Baseline: **v1.8.1**, commit **adc82dd**, tagged **pre-concept-16-2026-12-14** before implementation. Work is isolated on **feature/concept-16**. Studio is unchanged.
+Baseline: **v1.8.1**, commit **adc82dd**, tagged **pre-concept-16-2026-12-14** before implementation. Work is isolated on **feature/concept-16**. Studio is unchanged. Both the branch and restore-point tag are backed up on origin. The published forward release is **v1.9.0**, application commit **7ac9864**, deployment **dpl_Echbko28gADv96J5JKED4SnjbkLj**.
 
 ## Immediate site rollback
 
