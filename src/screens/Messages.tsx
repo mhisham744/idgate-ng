@@ -880,8 +880,8 @@ function ThreadSheet({
                 {/* Bcc is part of the recipient list on the SENDER's side only. */}
                 {mine && <RecipientLine label={t('bcc')} refs={m.bcc} addr={addr} />}
               </dl>
-              <div className="classic-mail-msg-body">{m.body}</div>
               {CONCEPT_16_ENABLED && m.idgatePassId && <IDGatePassCard passId={m.idgatePassId} />}
+              <div className="classic-mail-msg-body">{m.body}</div>
               {m.attachments && m.attachments.length > 0 && (
                 <div className="classic-mail-msg-attachments">
                   {m.attachments.map((a) => <AttachmentChip key={a.id} att={a} openLabel={t('openAttachment')} />)}
