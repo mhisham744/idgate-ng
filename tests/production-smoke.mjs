@@ -12,6 +12,8 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
   try {
     for (const width of [1440, 320]) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 1000, hasTouch: width < 1000 })
+      await context.route('**/api/**', route => route.fulfill({ status: 503, json: { isolated: true } }))
+      await context.route('**/api/presence**', route => route.fulfill({ json: { now: Date.now(), people: {} } }))
       await context.route('**/api/state**', route => route.fulfill({ status: 404, json: {} }))
       await context.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
       const page = await context.newPage()

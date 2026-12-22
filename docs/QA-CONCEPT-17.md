@@ -44,3 +44,15 @@ Local evidence is under /tmp/idgate-concept17-*. Browser traces use unique outpu
     # Serve this separate feature-off build on 5189:
     VITE_CONCEPT_17_ENABLED=false npx vite build --outDir /tmp/idgate-concept17-off-dist
     TEST_BASE_URL=http://127.0.0.1:5189 TEST_ROLLBACK=true node tests/concept17-production.mjs
+
+## Published release
+
+- Application commit: 3ed8d58; source release tag: v1.10.0.
+- Immutable tested deployment: https://idgate-k7yst3i4r-mhisham744s-projects.vercel.app (dpl_7NaYjPTDYX7FDCNWmzV7MuR3BCWC).
+- Public classic app: https://idgate-ng.vercel.app/ — version1.10.0, build1797937661360.
+- Twelve hosted compiled journeys passed: requirement17, requirement16, and baseline sign-in/navigation/mobile/Excel export, each in Chromium/WebKit at1440px/320px. All fixture API traffic was intercepted.
+- Shared API: GET200, revision561; matching-revision GET304 with zero body; old protocol428; unsupported presence GET405; invalid media ID400.
+- Pre-release backup remained revision560 and matched its initial hash. The live workspace now matches the deterministic expiry transition exactly: two affected virtual records, three no-reply messages, and the corresponding delegation-share update. All other data is unchanged. New snapshot SHA256: 94400da3bc8ac76f880224a77344271b89b83f3671672a384fe5ade866b078ae.
+- Private pre- and post-release snapshots are retained under /Users/I334056/.codex/backups/idgate-ng/pre-concept-17-promotion/. No test fixtures were written to the live workspace.
+
+Hosted artifacts: /tmp/idgate-concept17-hosted/results.json, /tmp/idgate-concept17-hosted-16/results.json, /tmp/idgate-concept17-hosted-baseline/results.json and /tmp/idgate-concept17-live-check.json.

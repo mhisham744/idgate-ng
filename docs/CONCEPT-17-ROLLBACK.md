@@ -33,7 +33,7 @@ Pre-change live snapshot, outside the repository:
 
     /Users/I334056/.codex/backups/idgate-ng/pre-concept-17-v1.9.0/
 
-Initial backup: revision 560, 434538 bytes, SHA256 acca425b9f3d719da7898ad83e0331ab763c223966f5649571f2689ef989990a. Files are mode 0600 in a mode 0700 directory. A second read-only capture is taken immediately before promotion. Use its manifest to identify the newest copy.
+Initial backup: revision 560, 434538 bytes, SHA256 acca425b9f3d719da7898ad83e0331ab763c223966f5649571f2689ef989990a. Files are mode 0600 in a mode 0700 directory. A second read-only capture was taken before promotion at the same revision and hash. It is retained under /Users/I334056/.codex/backups/idgate-ng/pre-concept-17-promotion/, alongside the post-release snapshot. Use the manifests to identify the appropriate copy.
 
 The older requirement 16 revision-77 snapshot is not the current workspace and must not be used for this release.
 
