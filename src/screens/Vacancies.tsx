@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, Briefcase, MapPin, Building2, Users, UserCheck, Star, Lock, Eye, Pencil, Send, CheckCircle2 } from 'lucide-react'
 import { AccountSwitcher } from '@/components/AccountSwitcher'
 import { MultiChoice } from '@/components/RecruitmentInputs'
+import { RecipientPicker } from '@/components/RecipientPicker'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { useResolveActor } from '@/components/identity'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
@@ -205,7 +207,22 @@ function VacancyEditor({ vacancy, onSaved }: { vacancy?: Vacancy; onSaved: (post
       </div>
       {form.validUntil && !canPublish && valid && <p className="text-sm text-amber-700">{L('Choose today or a future date before posting this vacancy.', 'اختر اليوم أو تاريخًا مستقبليًا قبل نشر الوظيفة.')}</p>}
       <Field label={L('Notification alert', 'تنبيه إشعاري')} required><Select value={form.notificationAlert ? 'yes' : 'no'} onChange={e => set('notificationAlert', e.target.value === 'yes')}><option value="yes">{L('Yes — message matching candidates', 'نعم — مراسلة المرشحين المطابقين')}</option><option value="no">{L('No', 'لا')}</option></Select></Field>
-      <MultiChoice label={L('Directory alert', 'تنبيه الدليل')} hint={L('Optional · recipients must enable vacancy notifications.', 'اختياري · يجب أن يفعّل المستلمون إشعارات الوظائف.')} options={directoryOptions} value={form.directoryAlerts.filter(key => directoryOptions.some(option => option.value === key))} onChange={values => set('directoryAlerts', values)} />
+      {CONCEPT_18_ENABLED ? <div className="min-w-0 space-y-2">
+        <RecipientPicker
+          label={L('Directory alert', 'تنبيه الدليل')}
+          options={directory.people}
+          groups={[]}
+          refs={directory.people.filter(ref => form.directoryAlerts.includes(actorKey(ref)))}
+          groupIds={[]}
+          onChangeRefs={refs => set('directoryAlerts', refs.map(actorKey))}
+          onChangeGroupIds={() => {}}
+          resolveName={ref => resolve(ref).displayName}
+          resolveLabel={ref => { const info = resolve(ref); return [info.displayName, info.address].filter(Boolean).join(' · ') }}
+          placeholder={L('Search your directory…', 'ابحث في دليلك…')}
+          isRtl={isRtl}
+        />
+        <p className="text-xs text-slate-500">{L('Optional · recipients must enable vacancy notifications. Type to select one or more people from your directory.', 'اختياري · يجب أن يفعّل المستلمون إشعارات الوظائف. اكتب لاختيار شخص أو أكثر من دليلك.')}</p>
+      </div> : <MultiChoice label={L('Directory alert', 'تنبيه الدليل')} hint={L('Optional · recipients must enable vacancy notifications.', 'اختياري · يجب أن يفعّل المستلمون إشعارات الوظائف.')} options={directoryOptions} value={form.directoryAlerts.filter(key => directoryOptions.some(option => option.value === key))} onChange={values => set('directoryAlerts', values)} />}
     </Card>
     <div className="flex gap-3 pb-2">
       <Button variant="secondary" full disabled={!valid} onClick={() => submit(false)}>{t('save')}</Button>

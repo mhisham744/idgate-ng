@@ -3,15 +3,15 @@ export const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) 
 
 /** Merge independent edits; never silently choose a winner for conflicting edits. */
 export function mergeWorld(base: SharedWorld, local: SharedWorld, remote: SharedWorld): { data: SharedWorld; conflicts: string[] } {
-  // IDGate Passes were added after existing devices had saved their baselines.
-  // An omitted collection means that an older client has no opinion about it;
-  // it must not mean deleting every pass. Normalize before whole-world equality
-  // shortcuts, and keep an explicit [] distinct from an omitted property.
-  if ((base.idgatePasses === undefined || Array.isArray(base.idgatePasses)) &&
-    [base, local, remote].some(world => Array.isArray(world.idgatePasses))) {
-    const baselinePasses = base.idgatePasses ?? []
-    const withPasses = (world: SharedWorld) => world.idgatePasses === undefined ? { ...world, idgatePasses: baselinePasses } : world
-    base = withPasses(base); local = withPasses(local); remote = withPasses(remote)
+  // Older snapshots can omit additive collections. Omission has no opinion;
+  // an explicit [] still expresses deletion. Normalize before equality shortcuts.
+  for (const key of ['idgatePasses', 'followHistory']) {
+    if ((base[key] === undefined || Array.isArray(base[key])) &&
+      [base, local, remote].some(world => Array.isArray(world[key]))) {
+      const baseline = base[key] ?? []
+      const withCollection = (world: SharedWorld) => world[key] === undefined ? { ...world, [key]: baseline } : world
+      base = withCollection(base); local = withCollection(local); remote = withCollection(remote)
+    }
   }
   const conflicts: string[] = []
   const merge = (before: any, mine: any, theirs: any, path: string): any => {

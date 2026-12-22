@@ -1,3 +1,5 @@
+import { closeFollowWindows } from '@/lib/followHistory'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { readPersonPresence, readActorPresence } from '@/lib/presence'
 import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { createAnnouncementActions, type AnnouncementActions } from '@/store/announcement'
@@ -941,22 +943,49 @@ export const useStore = create<State>()(
 
       // ── posts ──────────────────────────────────────────────────────────────────
       follow: (followee) => {
-        const me = get().normalId
+        const state = get(), me = state.normalId
         if (!me || me === followee) return
-        const target = get().normals.find((n) => n.id === followee)
+        const target = state.normals.find((n) => n.id === followee)
         if (!target?.followMe) return
-        if ((get().follows ?? []).some((f) => f.followerNormalId === me && f.followeeNormalId === followee)) return
-        set((s) => ({ follows: [...(s.follows ?? []), { id: uid('fl'), followerNormalId: me, followeeNormalId: followee, createdAt: new Date().toISOString() }] }))
+        if ((state.follows ?? []).some((f) => f.followerNormalId === me && f.followeeNormalId === followee)) return
+        try { set({ follows: [...(state.follows ?? []), { id: uid('fl'), followerNormalId: me, followeeNormalId: followee, createdAt: new Date().toISOString() }] }) }
+        catch (error) {
+          if (CONCEPT_18_ENABLED) {
+            try { set({ follows: state.follows }) } catch {}
+            throw new Error('The follow change could not be saved on this device.')
+          }
+          throw error
+        }
       },
       unfollow: (followee) => {
-        const me = get().normalId
+        const state = get(), me = state.normalId
         if (!me) return
-        set((s) => ({ follows: (s.follows ?? []).filter((f) => !(f.followerNormalId === me && f.followeeNormalId === followee)) }))
+        if (!CONCEPT_18_ENABLED) {
+          set({ follows: (state.follows ?? []).filter(f => !(f.followerNormalId === me && f.followeeNormalId === followee)) })
+          return
+        }
+        const patch = closeFollowWindows(state.follows ?? [], state.followHistory, me, followee)
+        if (!patch) return
+        try { set(patch) }
+        catch {
+          try { set({ follows: state.follows, followHistory: state.followHistory }) } catch {}
+          throw new Error('The follow change could not be saved on this device.')
+        }
       },
       removeFollower: (follower) => {
-        const me = get().normalId
+        const state = get(), me = state.normalId
         if (!me) return
-        set((s) => ({ follows: (s.follows ?? []).filter((f) => !(f.followerNormalId === follower && f.followeeNormalId === me)) }))
+        if (!CONCEPT_18_ENABLED) {
+          set({ follows: (state.follows ?? []).filter(f => !(f.followerNormalId === follower && f.followeeNormalId === me)) })
+          return
+        }
+        const patch = closeFollowWindows(state.follows ?? [], state.followHistory, follower, me)
+        if (!patch) return
+        try { set(patch) }
+        catch {
+          try { set({ follows: state.follows, followHistory: state.followHistory }) } catch {}
+          throw new Error('The follow change could not be saved on this device.')
+        }
       },
       setFollowMe: (v) => {
         const me = get().normalId
@@ -1807,12 +1836,15 @@ export const useStore = create<State>()(
         recipients.delete(actorKey(from))
         const body = vacancyAlertBody(published, get().entity(published.entityId)?.commercialName ?? '', useI18n.getState().lang)
         const state = get(), createdAt = new Date().toISOString()
-        // Publish and each private alert together; failed storage leaves the draft retryable.
-        const alerts: Message[] = [...recipients.values()].map(recipient => ({
-          id: uid('m'), threadId: uid('t'), from,
-          ...(CONCEPT_17_ENABLED ? { to: [], bcc: [recipient] } : { to: [recipient] }),
-          subject: L2('Vacancy — ', 'وظيفة — ') + published.title, body, createdAt, readBy: [actorKey(from)], savedBy: [],
-        }))
+        // Publish and its BCC audience atomically; storage failures leave the draft retryable.
+        const audience = [...recipients.values()]
+        const envelope = { from, subject: L2('Vacancy — ', 'وظيفة — ') + published.title, body, createdAt, readBy: [actorKey(from)], savedBy: [] }
+        const alerts: Message[] = CONCEPT_18_ENABLED
+          ? (audience.length ? [{ ...envelope, id: uid('m'), threadId: uid('t'), to: [], bcc: audience }] : [])
+          : audience.map(recipient => ({
+            ...envelope, id: uid('m'), threadId: uid('t'),
+            ...(CONCEPT_17_ENABLED ? { to: [], bcc: [recipient] } : { to: [recipient] }),
+          }))
         try { set({ vacancies: state.vacancies.map(v => v.id === id ? published : v), messages: [...alerts, ...state.messages] }) }
         catch {
           try { set({ vacancies: state.vacancies, messages: state.messages }) } catch {}
@@ -2526,6 +2558,7 @@ export const useStore = create<State>()(
           delegationShares: [],
           idgatePasses: [],
           follows: [],
+          followHistory: [],
           normalId: null,
           active: null,
           onboarded: false,

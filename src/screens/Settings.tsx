@@ -1,4 +1,5 @@
 import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
@@ -9,7 +10,7 @@ import { useLang, useI18n, UI_LANGS } from '@/i18n'
 import type { UiLang } from '@/i18n'
 import { useTheme } from '@/theme'
 import './classic-workspace.css'
-import { ActorLine, useResolveActor } from '@/components/identity'
+import { ActorLine, hostFor, useResolveActor } from '@/components/identity'
 import { AccountSwitcher, PresenceAvatar } from '@/components/AccountSwitcher'
 import { actorKey } from '@/lib/identity'
 import { useMyInbox } from '@/lib/userScope'
@@ -108,18 +109,23 @@ export function Settings() {
       ...virtuals.filter((v) => v.status === 'active').map((v) => ({ key: `v:${v.id}`, ref: { kind: 'virtual', virtualId: v.id } as ActorRef })),
     ]
     const q = contactQuery.trim().toLowerCase()
+    if (CONCEPT_18_ENABLED && !q) return []
     return opts.filter((o) => {
       if (excluded.has(o.key)) return false
       if (!q) return true
       const info = resolve(o.ref)
-      const nrec = normals.find((x) => o.ref.kind === 'normal' && x.id === o.ref.normalId)
+      const ref = o.ref
+      const role = CONCEPT_18_ENABLED && ref.kind === 'virtual' ? virtuals.find(v => v.id === ref.virtualId) : undefined
+      const hostId = role ? hostFor(role, o.ref as { hostNormalId?: string }, normalId) : undefined
+      const nrec = normals.find((x) => o.ref.kind === 'normal' ? x.id === o.ref.normalId : x.id === hostId)
       return (
         info.displayName.toLowerCase().includes(q) ||
+        (CONCEPT_18_ENABLED && [info.searchName, info.address].some(value => value?.toLowerCase().includes(q))) ||
         (nrec?.internalCode ?? '').toLowerCase().includes(q) ||
         (nrec?.contacts.mobile ?? '').replace(/\s+/g, '').includes(q.replace(/\s+/g, ''))
       )
     })
-  }, [normals, virtuals, meKey, contactRequests, contactQuery, resolve])
+  }, [normals, virtuals, normalId, meKey, contactRequests, contactQuery, resolve])
 
   const openSheet = (which: 'contact') => {
     if (!canContact) return
@@ -449,12 +455,13 @@ export function Settings() {
                 value={contactQuery}
                 onChange={(e) => setContactQuery(e.target.value)}
                 placeholder={L('Search by name / internal code / mobile…', 'ابحث بالاسم / الكود الداخلي / الجوال…')}
+                aria-label={L('Find contact', 'ابحث عن جهة اتصال')}
                 className="ps-9"
               />
             </div>
             {contactCandidates.length === 0 ? (
               <p className="py-4 text-center text-sm text-slate-500">
-                {L('No accounts to connect with.', 'لا توجد حسابات للتواصل معها.')}
+                {CONCEPT_18_ENABLED ? contactQuery.trim() ? L('No matching accounts available for a new contact request.', 'لا توجد حسابات مطابقة متاحة لطلب تواصل جديد.') : L('Type a name, internal code or mobile number to find an account.', 'اكتب اسمًا أو كودًا داخليًا أو رقم جوال للبحث عن حساب.') : L('No accounts to connect with.', 'لا توجد حسابات للتواصل معها.')}
               </p>
             ) : (
               <div className="max-h-80 space-y-1.5 overflow-y-auto thin-scroll pe-0.5">

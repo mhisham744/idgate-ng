@@ -10,6 +10,7 @@ import { MultiChoice, MultiEntry } from '@/components/RecruitmentInputs'
 import { useRecipientSources } from '@/lib/userScope'
 import { activeAuthorizedRole } from '@/lib/roleAccess'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { actorKey } from '@/lib/identity'
 import { advertisingRecipients, emptyAdvertisingCriteria, exclusiveAny, validAdvertisingCriteria } from '@/lib/advertising'
 import { inspectCampaignFile, uploadCampaignMedia } from '@/lib/campaignMedia'
@@ -131,7 +132,7 @@ function AdvertisingComposer() {
           {criteria.age.mode === 'range' && <div className="campaign-grid">{(['from', 'to'] as const).map(key => <Field key={key} label={key === 'from' ? L('Age from', 'العمر من') : L('Age to', 'العمر إلى')}><Input type="number" required inputMode="numeric" min={0} max={120} step={1} value={criteria.age[key]} onChange={event => set('age', { ...criteria.age, [key]: event.target.value })} /></Field>)}</div>}
           <div className="campaign-grid">{(['nationality1', 'nationality2', 'nationality3'] as const).map((key, index) => <MultiChoice key={key} label={L('Nationality ', 'الجنسية ') + (index + 1)} hint={required} options={[...nationalities, any]} value={criteria[key]} onChange={value => set(key, exclusiveAny(criteria[key], value as AdvertisingCriteria[typeof key]))} />)}
             <MultiChoice label={L('Residence country', 'بلد الإقامة')} hint={required} options={[...countries, any]} value={criteria.residenceCountry} onChange={value => set('residenceCountry', exclusiveAny(criteria.residenceCountry, value as AdvertisingCriteria['residenceCountry']))} />
-            <MultiChoice label={L('Mother tongue', 'اللغة الأم')} hint={required} options={languages} value={criteria.motherTongue} onChange={value => set('motherTongue', value as AdvertisingCriteria['motherTongue'])} />
+            <MultiChoice label={L('Mother tongue', 'اللغة الأم')} hint={required} options={CONCEPT_18_ENABLED ? [...languages, any] : languages} value={criteria.motherTongue} onChange={value => set('motherTongue', exclusiveAny(criteria.motherTongue, value as AdvertisingCriteria['motherTongue']))} />
             <MultiEntry label={L('City', 'المدينة')} hint={optional} value={criteria.cities} onChange={value => set('cities', value)} />
           </div>
           <details className="campaign-details group"><summary><span>{L('Education & professional details', 'التعليم والبيانات المهنية')}</span><ChevronDown size={16} className="shrink-0 group-open:rotate-180" /></summary><div className="campaign-grid">{([['schools', 'School', 'المدرسة'], ['universities', 'University', 'الجامعة'], ['postgraduates', 'Postgraduate', 'الدراسات العليا'], ['phds', 'PhD', 'الدكتوراه'], ['skills', 'Specialties & skills', 'التخصصات والمهارات'], ['professions', 'Profession', 'المهنة'], ['titles', 'Title', 'المسمى الوظيفي'], ['industries', 'Industry', 'المجال']] as const).map(([key, en, ar]) => <MultiEntry key={key} label={L(en, ar)} hint={optional} value={criteria[key]} onChange={value => set(key, value)} />)}</div></details>

@@ -8,6 +8,7 @@ import { useResolveActor } from '@/components/identity'
 import { ActorPresenceAvatar } from '@/components/AccountSwitcher'
 import './classic-workspace.css'
 import { useMyInbox, useFeed } from '@/lib/userScope'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { PostCard } from '@/components/PostCard'
 import { BusinessNewsFeed } from '@/components/BusinessNewsFeed'
 
@@ -186,6 +187,12 @@ function FollowSearchSheet({ open, onClose }: { open: boolean; onClose: () => vo
   const follow = useStore((s) => s.follow)
   const unfollow = useStore((s) => s.unfollow)
   const [q, setQ] = useState('')
+  const [followFailed, setFollowFailed] = useState(false)
+  const changeFollow = (id: string, following: boolean) => {
+    setFollowFailed(false)
+    try { following ? unfollow(id) : follow(id) }
+    catch { setFollowFailed(true) }
+  }
   const needle = q.trim().toLowerCase()
   const following = useMemo(() => new Set(follows.filter((f) => f.followerNormalId === normalId).map((f) => f.followeeNormalId)), [follows, normalId])
   const results = useMemo(
@@ -196,13 +203,14 @@ function FollowSearchSheet({ open, onClose }: { open: boolean; onClose: () => vo
     [normals, normalId, needle],
   )
   return (
-    <Sheet open={open} onClose={() => { setQ(''); onClose() }} title={L('Follow people', 'متابعة الأشخاص')}>
+    <Sheet open={open} onClose={() => { setQ(''); setFollowFailed(false); onClose() }} title={L('Follow people', 'متابعة الأشخاص')}>
       <div className="space-y-3">
         <div className="relative">
           <Search size={15} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
           <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={L('Search by name…', 'ابحث بالاسم…')} className="ps-9" />
         </div>
-        <p className="text-[11px] text-slate-500">{L('Only personal accounts that turned on “Follow Me” appear. Following someone adds their posts to your Home.', 'تظهر فقط الحسابات الشخصية التي فعّلت «تابعني». متابعة شخص تضيف منشوراته إلى صفحتك الرئيسية.')}</p>
+        <p className="text-[11px] text-slate-500">{CONCEPT_18_ENABLED ? L('Only personal accounts that turned on “Follow Me” appear. Following adds new posts from now on; unfollowing keeps posts already received.', 'تظهر فقط الحسابات الشخصية التي فعّلت «تابعني». تصلك المنشورات الجديدة من وقت المتابعة؛ وإلغاء المتابعة يُبقي المنشورات التي استلمتها.') : L('Only personal accounts that turned on “Follow Me” appear. Following someone adds their posts to your Home.', 'تظهر فقط الحسابات الشخصية التي فعّلت «تابعني». متابعة شخص تضيف منشوراته إلى صفحتك الرئيسية.')}</p>
+        {followFailed && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{L('We couldn’t save this change on your device. Please try again.', 'تعذّر حفظ هذا التغيير على جهازك. يُرجى المحاولة مرة أخرى.')}</p>}
         {needle && results.length === 0 && <p className="py-6 text-center text-sm text-slate-500">{L('No one matches that name.', 'لا يوجد من يطابق هذا الاسم.')}</p>}
         <ul className="cw-follow-list">
           {results.map((n) => {
@@ -213,7 +221,7 @@ function FollowSearchSheet({ open, onClose }: { open: boolean; onClose: () => vo
                 <span className="min-w-0 flex-1">
                   <strong className="block truncate">{n.searchName || n.fullName}</strong>
                 </span>
-                <Button size="sm" variant={on ? 'secondary' : 'primary'} onClick={() => (on ? unfollow(n.id) : follow(n.id))}>
+                <Button size="sm" variant={on ? 'secondary' : 'primary'} onClick={() => changeFollow(n.id, on)}>
                   {on ? <><UserCheck size={14} /> {L('Following', 'تتابعه')}</> : <><UserPlus size={14} /> {L('Follow', 'متابعة')}</>}
                 </Button>
               </li>

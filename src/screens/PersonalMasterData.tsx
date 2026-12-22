@@ -1,3 +1,4 @@
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -674,12 +675,16 @@ export function PersonalMasterData() {
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium text-slate-800">{v.positionName}</div>
                           <div className="truncate text-[11px] text-slate-500">{ent?.commercialName ?? v.entityId}</div>
+                          {CONCEPT_18_ENABLED && ent && <div className="mt-1 min-w-0 text-[11px]" data-testid="personal-virtual-address">
+                            <div className="text-slate-500">{L('Full address', 'العنوان الكامل')}</div>
+                            <div dir="ltr" className="mt-0.5 break-all font-address text-slate-700">{virtualAddress({ ...v, linkedNormalId: me.id }, ent, me)}</div>
+                          </div>}
                         </div>
                         <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold', isActive ? 'bg-emerald-100 text-emerald-700' : link.status === 'blocked' ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600')}>
                           {linkStatusLabel(link.status as 'active' | 'blocked' | 'unlinked')}
                         </span>
                       </div>
-                      {CONCEPT_17_ENABLED && ent && <div className="mt-2 min-w-0 text-[11px]" data-testid="personal-virtual-address">
+                      {!CONCEPT_18_ENABLED && CONCEPT_17_ENABLED && ent && <div className="mt-2 min-w-0 text-[11px]" data-testid="personal-virtual-address">
                         <div className="text-slate-500">{L('Virtual internal address', 'العنوان الداخلي للحساب الافتراضي')}</div>
                         <div dir="ltr" className="mt-0.5 break-all font-address text-slate-700">{virtualAddress({ ...v, linkedNormalId: me.id }, ent, me)}</div>
                       </div>}

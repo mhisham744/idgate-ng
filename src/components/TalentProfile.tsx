@@ -4,6 +4,7 @@ import { Badge, Card, Sheet } from '@/ui/primitives'
 import { formatDate } from '@/lib/identity'
 import { countryLabel, extraLanguages, languageLabel, nationalityLabel, profileSectionVisible } from '@/lib/recruitment'
 import { talentRoles } from '@/lib/talentSearch'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import type { TalentContext } from '@/lib/talentSearch'
 import type { NormalCharacter } from '@/types'
 
@@ -100,7 +101,7 @@ export function TalentProfile({ person, context, onClose, openingPointer }: { pe
             <Badge tone={link.status === 'active' ? 'green' : 'slate'}>{link.status === 'active' ? L('Present', 'حالي') : link.status === 'blocked' ? L('Blocked', 'محظور') : L('Unlinked', 'غير مرتبط')}</Badge>
           </div>
           <p className="text-xs text-slate-500">{formatDate(link.connectedAt ?? virtual.createdAt, lang)} · {link.status === 'active' ? L('Present', 'حتى الآن') : link.disconnectedAt ? formatDate(link.disconnectedAt, lang) : '—'}</p>
-          {(person.id === context.normalId || virtual.delegationDisplay) && (link.delegations ?? (link.delegation ? [link.delegation] : [])).map((grant, index) => <p key={index} className="text-xs text-slate-600 [overflow-wrap:anywhere]">{grant.subject}{grant.limit ? ' · ' + grant.limit : ''}{grant.limitAmount != null ? ' · ' + grant.limitAmount.toLocaleString() : ''}</p>)}
+          {!CONCEPT_18_ENABLED && (person.id === context.normalId || virtual.delegationDisplay) && (link.delegations ?? (link.delegation ? [link.delegation] : [])).map((grant, index) => <p key={index} className="text-xs text-slate-600 [overflow-wrap:anywhere]">{grant.subject}{grant.limit ? ' · ' + grant.limit : ''}{grant.limitAmount != null ? ' · ' + grant.limitAmount.toLocaleString() : ''}</p>)}
         </Card>) : <p className="text-sm text-slate-500">{L('No visible linked positions.', 'لا توجد مناصب مرتبطة ظاهرة.')}</p>}
       </section>}
     </div>}

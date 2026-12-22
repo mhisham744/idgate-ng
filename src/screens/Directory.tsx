@@ -45,6 +45,11 @@ export function Directory() {
   const [seg, setSeg] = useState<Seg>('orgs')
   const [q, setQ] = useState('')
   const [membersOf, setMembersOf] = useState<Group | null>(null)
+  const [followFailed, setFollowFailed] = useState(false)
+  const changeFollow = (action: () => void) => {
+    setFollowFailed(false)
+    try { action() } catch { setFollowFailed(true) }
+  }
   const query = q.trim().toLowerCase()
 
   // incoming requests targeted at the active account / signed-in person
@@ -95,6 +100,7 @@ export function Directory() {
           <span>{resolve(active).displayName}</span>
         </div>
       </header>
+      {followFailed && (activeSeg === 'followers' || activeSeg === 'followed') && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{L('We couldn’t save this change on your device. Please try again.', 'تعذّر حفظ هذا التغيير على جهازك. يُرجى المحاولة مرة أخرى.')}</p>}
 
       {/* incoming requests */}
       {(incomingContacts.length > 0 || incomingLinks.length > 0) && (
@@ -324,12 +330,12 @@ export function Directory() {
                     <ActorLine actor={ref} size={42} />
                     <div className="resource-card-bottom resource-card-bottom-end gap-2">
                       {activeSeg === 'followers' && !iFollow && target?.followMe && (
-                        <Button size="sm" variant="secondary" onClick={() => follow(id)}><UserPlus size={13} /> {L('Follow back', 'تابعه أيضًا')}</Button>
+                        <Button size="sm" variant="secondary" onClick={() => changeFollow(() => follow(id))}><UserPlus size={13} /> {L('Follow back', 'تابعه أيضًا')}</Button>
                       )}
                       {activeSeg === 'followers' ? (
-                        <Button size="sm" variant="subtle" onClick={() => removeFollower(id)}><X size={13} /> {L('Remove follower', 'إزالة المتابِع')}</Button>
+                        <Button size="sm" variant="subtle" onClick={() => changeFollow(() => removeFollower(id))}><X size={13} /> {L('Remove follower', 'إزالة المتابِع')}</Button>
                       ) : (
-                        <Button size="sm" variant="subtle" onClick={() => unfollow(id)}><UserMinus size={13} /> {L('Unfollow', 'إلغاء المتابعة')}</Button>
+                        <Button size="sm" variant="subtle" onClick={() => changeFollow(() => unfollow(id))}><UserMinus size={13} /> {L('Unfollow', 'إلغاء المتابعة')}</Button>
                       )}
                     </div>
                   </Card>

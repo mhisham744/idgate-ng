@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import '@/classic-communications.css'
 import {
   Plus,
@@ -275,7 +276,8 @@ export function Messages() {
 
   const otherParty = (m: Message): ActorRef => {
     if (!fromMe(m)) return m.from
-    return m.to.find((r) => !keys.has(actorKey(r))) ?? m.to[0] ?? m.from
+    const recipients = CONCEPT_18_ENABLED ? [...m.to, ...(m.cc ?? []), ...(m.bcc ?? [])] : m.to
+    return recipients.find((r) => !keys.has(actorKey(r))) ?? recipients[0] ?? m.from
   }
   // The identity of mine that participates in a message — read-marking and replies act as it.
   const ownedParticipant = (m: Message): ActorRef => {

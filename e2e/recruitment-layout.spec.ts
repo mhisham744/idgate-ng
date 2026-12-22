@@ -18,6 +18,8 @@ for (const width of [1440, 390, 320]) for (const lang of ['en', 'ar']) for (cons
     test('separate vacancy screens, navigation and complete recruitment filters fit the viewport', async ({ page }) => {
       const errors: string[] = []
       page.on('pageerror', error => errors.push(error.message))
+      await page.route('**/api/**', route => route.fulfill({ status: 503, json: { isolated: true } }))
+      await page.route('**/api/presence**', route => route.fulfill({ json: { now: Date.now(), people: {} } }))
       await page.route('**/api/state**', route => route.fulfill({ status: 404, json: {} }))
       await page.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
       await page.addInitScript(({ lang, theme }) => {

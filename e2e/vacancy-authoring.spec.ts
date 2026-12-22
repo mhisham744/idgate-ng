@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/presence**', route => route.fulfill({ json: { statuses: {} } }))
-  await page.route('**/api/state**', route => route.fulfill({ status: 404, json: { isolated: true } }))
-  await page.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    return route.fulfill({ status: path === '/api/state' ? 404 : 200, json: path === '/api/presence' ? { now: Date.now(), people: {} } : path === '/api/egypt-news' ? { items: [] } : {} })
+  })
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
   await page.evaluate(async () => {
@@ -23,7 +24,7 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test('publishing sends complete individual alerts once, respects opt-ins and deduplicates Directory matches', async ({ page }) => {
+test('publishing sends one complete BCC alert once, respects opt-ins and deduplicates Directory matches', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const store = (window as any).vacancyAuthorStore
     const creator = (window as any).vacancyCreator
@@ -63,12 +64,12 @@ test('publishing sends complete individual alerts once, respects opt-ins and ded
   expect(result.posted).toBe(true)
   expect(result.again).toBe(false)
   expect(result.address).toBe('Hossam.Fouad,CEO@Nestle.Com.JSC')
-  expect(result.alerts).toHaveLength(3)
-  expect(new Set(result.alerts.map(alert => alert.thread)).size).toBe(3)
+  expect(result.alerts).toHaveLength(1)
+  expect(new Set(result.alerts.map(alert => alert.thread)).size).toBe(1)
   expect(result.alerts.flatMap(alert => alert.bcc).map(ref => ref.kind === 'normal' ? ref.normalId : ref.virtualId).sort()).toEqual(['n_mohamed', 'n_sara', 'qa-opted-in-role'])
   for (const alert of result.alerts) {
     expect(alert.to).toHaveLength(0)
-    expect(alert.cc).toBeUndefined(); expect(alert.bcc).toHaveLength(1)
+    expect(alert.cc).toBeUndefined(); expect(alert.bcc).toHaveLength(3)
     expect(alert.from.virtualId).toBe(result.creatorId)
     for (const part of ['Organization: Nestle', 'Job name: Research Lead', 'Job description: Research customer needs', 'Country: Egypt', 'City: Cairo',
       'Working hours: Full Time', 'Working location: Remote', 'Industry: Manufacturing', 'Required qualification: Bachelor degree',
@@ -95,7 +96,7 @@ for (const replyAction of ['Reply', 'Reply all']) test(`BCC vacancy ${replyActio
     location.hash = '#/messages'
     return { envelopes, creatorId: creator.id }
   })
-  expect(original.envelopes).toHaveLength(2)
+  expect(original.envelopes).toHaveLength(1)
   await page.locator('.classic-mail-open').filter({ hasText: 'QA private vacancy' }).click()
   await expect(page.locator('.classic-mail-thread-dialog')).not.toContainText('Sara')
   await expect(page.locator('.classic-mail-thread-dialog').getByRole('button', { name: replyAction, exact: true })).toBeEnabled()
@@ -115,12 +116,51 @@ for (const replyAction of ['Reply', 'Reply all']) test(`BCC vacancy ${replyActio
   expect(reply.to).toEqual([{ kind: 'virtual', virtualId: original.creatorId }])
   expect(reply.cc ?? []).toEqual([])
   expect(reply.bcc ?? []).toEqual([])
-  expect(reply.threadId).toBe(original.envelopes.find((message: any) => message.bcc[0].normalId === 'n_mohamed').threadId)
-  // Reload closes the first person's open sheet and reads the second person's
-  // own BCC envelope. The first candidate's private reply must not appear.
+  expect(reply.threadId).toBe(original.envelopes[0].threadId)
+  // The shared original envelope must not expose another candidate's private reply.
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.locator('.classic-mail-open').filter({ hasText: 'QA private vacancy' }).click()
   await expect(page.locator('.classic-mail-thread-dialog')).not.toContainText('My private application details')
+  await expect(page.locator('.classic-mail-thread-dialog')).not.toContainText('Mohamed.Hisham')
+  await page.evaluate(async ({ creatorId, threadId }) => {
+    const url = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/store/index.ts')).at(-1) ?? '/src/store/index.ts'
+    const { useStore } = await import(url)
+    const get = () => useStore.getState()
+    get().signIn('n_hossam'); get().setActive({ kind: 'virtual', virtualId: creatorId })
+    get().sendMessage({ to: [{ kind: 'normal', normalId: 'n_mohamed' }], subject: 'QA private vacancy', body: 'Private interview invitation', threadId })
+    get().signIn('n_sara'); get().setActive({ kind: 'normal', normalId: 'n_sara' })
+  }, { creatorId: original.creatorId, threadId: original.envelopes[0].threadId })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.locator('.classic-mail-open').filter({ hasText: 'QA private vacancy' }).click()
+  await expect(page.locator('.classic-mail-thread-dialog')).not.toContainText('Private interview invitation')
+  await page.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/store/index.ts')).at(-1) ?? '/src/store/index.ts'
+    const { useStore } = await import(url)
+    useStore.getState().signIn('n_mohamed'); useStore.getState().setActive({ kind: 'normal', normalId: 'n_mohamed' })
+  })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.locator('.classic-mail-open').filter({ hasText: 'QA private vacancy' }).click()
+  await expect(page.locator('.classic-mail-thread-dialog')).toContainText('Private interview invitation')
+})
+
+test('BCC publication rolls back completely on a failed save and retries once', async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const store = (window as any).vacancyAuthorStore, get = () => store.getState()
+    store.setState({ normals: get().normals.map((person: any) => ({ ...person, vacancyNotification: true })) })
+    const id = get().postVacancy({ ...(window as any).vacancyFields, notificationAlert: true })
+    const baseline = { vacancies: get().vacancies, messages: get().messages }
+    const storage = store.persist.getOptions().storage
+    store.persist.setOptions({ storage: { ...storage, setItem: () => { throw new Error('QA storage failure') } } })
+    let rejected, intact
+    try {
+      rejected = get().publishVacancy(id) === false
+      intact = JSON.stringify({ vacancies: get().vacancies, messages: get().messages }) === JSON.stringify(baseline)
+    } finally { store.persist.setOptions({ storage }) }
+    const retry = get().publishVacancy(id), duplicate = get().publishVacancy(id)
+    return { rejected, intact, retry, duplicate, count: get().messages.length, recipients: get().messages[0].bcc.length }
+  })
+  expect(result).toMatchObject({ rejected: true, intact: true, retry: true, duplicate: false, count: 1 })
+  expect(result.recipients).toBeGreaterThan(1)
 })
 
 test('candidate matching applies opt-in, inclusive ages, nationality, residence, mother tongue and each language level', async ({ page }) => {
@@ -225,10 +265,9 @@ test('mobile Create saves all fields, Log edits the same draft and keeps full de
   await page.getByRole('button', { name: 'Nationality', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Egyptian', exact: true }).check()
   await page.getByRole('checkbox', { name: 'French', exact: true }).check()
-  await page.getByRole('button', { name: 'Directory alert', exact: true }).click()
-  const selectedAddress = await page.evaluate(() => (window as any).vacancyAuthorStore.getState().normals.find((n: any) => n.id === 'n_mohamed').internalCode || 'Mohamed.Hisham')
-  await page.getByRole('group', { name: 'Directory alert', exact: true }).getByRole('checkbox', { name: selectedAddress, exact: true }).check()
-  await page.getByRole('button', { name: 'Directory alert', exact: true }).click()
+  const selectedAddress = await page.evaluate(() => (window as any).vacancyAuthorStore.getState().normals.find((n: any) => n.id === 'n_mohamed').internalCode)
+  await page.getByRole('combobox', { name: 'Directory alert', exact: true }).fill(selectedAddress)
+  await page.locator('.rp-option').filter({ hasText: selectedAddress }).click()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('create-vacancy-320.png'), fullPage: true })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -296,12 +335,10 @@ test('mobile Create saves all fields, Log edits the same draft and keeps full de
   await page.getByRole('button', { name: 'Close vacancy', exact: true }).click()
   await expect(detail.getByText('Closed', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.evaluate(async () => {
-    const { useI18n } = await import('/src/i18n/index.ts')
-    const { useTheme } = await import('/src/theme.ts')
-    useI18n.getState().setLang('ar'); useTheme.getState().setTheme('dark')
-    location.hash = '#/tools/vacancies/create'
-  })
+  await page.evaluate(() => { location.hash = '#/settings' })
+  await page.locator('#pref-theme').selectOption('dark')
+  await page.locator('#pref-lang').selectOption('ar')
+  await page.evaluate(() => { location.hash = '#/tools/vacancies/create' })
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.getByTestId('vacancy-editor')).toBeVisible()
   await page.getByRole('button', { name: 'الجنسية', exact: true }).click()

@@ -17,6 +17,8 @@ async function saveSuggestedShortcuts(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ status: 503, json: { isolated: true } }))
+  await page.route('**/api/presence**', route => route.fulfill({ json: { now: Date.now(), people: {} } }))
   await page.route('**/api/state**', route => route.fulfill({ status: 404, json: {} }))
   await page.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
   await page.goto('/', { waitUntil: 'domcontentloaded' })

@@ -15,6 +15,15 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.11.0 — Requirement 18
+
+- Classic navigation now calls Overview Home. Every Personal Master Data virtual account displays its full address directly after the organization.
+- Link and Contact requests show matching accounts only after typing a name, internal code or mobile number. Group members and Vacancy Directory alerts use searchable multiple-selection chips.
+- Follow delivery starts at the follow date. Unfollow keeps previously received posts, stops future delivery, and refollow excludes the gap. Completed follow windows persist without rewriting existing snapshots; independent contact and explicit-audience access still applies.
+- Each vacancy publication sends one message with all eligible, opted-in candidates in BCC, with deduplicated recipients and private candidate/sender replies. Publication and its message save atomically.
+- Talent Acquisition no longer shows virtual-account delegations. Marketing defaults Gender, Age, Nationality 1/2/3, Residence country and Mother tongue to Any while preserving privacy for specific criteria.
+- A separate requirement-18 switch, source rollback tag, immutable prior deployment and private data backups support rollback without deleting stored posts, messages or history. Studio remains unchanged.
+
 ## v1.10.0 — Requirement 17
 
 - Automatic Active/Busy/Away/Closed presence appears in the top bar, Directory and recipient pickers. Multiple sessions use expiring, ordered Neon heartbeats outside shared-state snapshots.

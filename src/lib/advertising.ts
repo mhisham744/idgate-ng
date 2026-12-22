@@ -3,6 +3,7 @@ import type { AdvertisingCriteria, AdvertisingInput, AdvertisingMedia, AnyChoice
 import type { RecruitmentContext } from '@/lib/recruitment'
 import { ageFromDate, directoryActors, profileSectionVisible, RECRUITMENT_COUNTRIES, RECRUITMENT_LANGUAGES } from '@/lib/recruitment'
 import { actorKey } from '@/lib/identity'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 
 export interface AdvertisingAudienceContext extends RecruitmentContext {
   groups: Group[]
@@ -13,7 +14,9 @@ export interface AdvertisingAudienceContext extends RecruitmentContext {
 }
 
 export const emptyAdvertisingCriteria = (): AdvertisingCriteria => ({
-  gender: [], age: { mode: '', from: '', to: '' }, nationality1: [], nationality2: [], nationality3: [], residenceCountry: [], motherTongue: [],
+  gender: CONCEPT_18_ENABLED ? ['any'] : [], age: { mode: CONCEPT_18_ENABLED ? 'any' : '', from: '', to: '' },
+  nationality1: CONCEPT_18_ENABLED ? ['any'] : [], nationality2: CONCEPT_18_ENABLED ? ['any'] : [], nationality3: CONCEPT_18_ENABLED ? ['any'] : [],
+  residenceCountry: CONCEPT_18_ENABLED ? ['any'] : [], motherTongue: CONCEPT_18_ENABLED ? ['any'] : [],
   cities: [], schools: [], universities: [], postgraduates: [], phds: [], skills: [], professions: [], titles: [], industries: [],
 })
 
@@ -31,7 +34,7 @@ const textFields = ['cities', 'schools', 'universities', 'postgraduates', 'phds'
 export function validAdvertisingCriteria(criteria: AdvertisingCriteria): boolean {
   if (!criteria || !validChoices(criteria.gender, ['Male', 'Female']) ||
     ![criteria.nationality1, criteria.nationality2, criteria.nationality3, criteria.residenceCountry].every(value => validChoices(value, RECRUITMENT_COUNTRIES)) ||
-    !validChoices(criteria.motherTongue, RECRUITMENT_LANGUAGES, false)) return false
+    !validChoices(criteria.motherTongue, RECRUITMENT_LANGUAGES, CONCEPT_18_ENABLED)) return false
   const age = criteria.age
   if (!age || !['any', 'range'].includes(age.mode)) return false
   if (age.mode === 'range' && (![age.from, age.to].every(value => /^\d{1,3}$/.test(value) && Number(value) <= 120) || Number(age.from) > Number(age.to))) return false
@@ -54,7 +57,9 @@ export function matchesAdvertisingPerson(person: NormalCharacter, criteria: Adve
     if (age == null || age < Number(criteria.age.from) || age > Number(criteria.age.to)) return false
   }
   if (!alternatives(person.city, criteria.cities)) return false
-  if (!profileSectionVisible(person, 'languages', context) || !criteria.motherTongue.includes(person.motherTongue)) return false
+  // Any language makes no claim about a person's private language information.
+  if (!(CONCEPT_18_ENABLED && criteria.motherTongue.includes('any')) &&
+    (!profileSectionVisible(person, 'languages', context) || !criteria.motherTongue.includes(person.motherTongue))) return false
   if ([criteria.schools, criteria.universities, criteria.postgraduates, criteria.phds].some(values => values.length) && !profileSectionVisible(person, 'education', context)) return false
   if (!alternatives(person.education?.school, criteria.schools) || !alternatives(person.education?.university, criteria.universities) ||
     !alternatives(person.education?.postgraduate, criteria.postgraduates) || !alternatives(person.education?.phd, criteria.phds)) return false

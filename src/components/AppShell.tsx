@@ -1,3 +1,4 @@
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { usePersonPresence } from '@/lib/presence'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
@@ -22,7 +23,7 @@ import { QUICK_ACCESS_ITEMS } from '@/data/quickAccess'
 import { quickAccessAvailable } from '@/lib/quickAccess'
 
 const TABS = [
-  { to: '/home', en: 'Overview', ar: 'نظرة عامة', icon: Home, key: 'home' },
+  { to: '/home', en: CONCEPT_18_ENABLED ? 'Home' : 'Overview', ar: CONCEPT_18_ENABLED ? 'الرئيسية' : 'نظرة عامة', icon: Home, key: 'home' },
   { to: '/messages', en: 'Messages', ar: 'الرسائل', icon: MessageSquare, key: 'messages' },
   { to: '/notifications', en: 'Statements', ar: 'الإفادات', icon: Bell, key: 'notification' },
   { to: '/tools', en: 'Tools', ar: 'الأدوات', icon: Wrench, key: 'tools' },
@@ -198,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="classic-topbar">
           <div className="classic-breadcrumb">
             <button type="button" className="classic-icon-button classic-mobile-menu" aria-label={L('Open navigation', 'فتح التنقل') + (requests ? L(` (${requests} connection requests)`, ` (${requests} طلبات تواصل)`) : '')} onClick={() => setMenuOpen(true)}><Menu size={20} />{requests > 0 && <span className="classic-menu-dot" aria-hidden />}</button>
-            <span className="classic-breadcrumb-parent"><Link to="/home" className="classic-breadcrumb-home" aria-label={L('IDGate — go to Overview', 'IDGate — الانتقال إلى نظرة عامة')}>IDGate</Link><span aria-hidden>/</span></span><strong>{pageName}</strong>
+            <span className="classic-breadcrumb-parent"><Link to="/home" className="classic-breadcrumb-home" aria-label={CONCEPT_18_ENABLED ? L('IDGate — go to Home', 'IDGate — الانتقال إلى الرئيسية') : L('IDGate — go to Overview', 'IDGate — الانتقال إلى نظرة عامة')}>IDGate</Link><span aria-hidden>/</span></span><strong>{pageName}</strong>
           </div>
           <div className="classic-topbar-actions">
             {currentShortcut && canPinPage && <button type="button" className="classic-icon-button classic-pin-page" aria-pressed={pagePinned} aria-label={pagePinned ? L(`Remove ${currentShortcut.en} from quick access`, `إزالة ${currentShortcut.ar} من الوصول السريع`) : L(`Add ${currentShortcut.en} to quick access`, `إضافة ${currentShortcut.ar} إلى الوصول السريع`)} title={pagePinned ? L('Remove from quick access', 'إزالة من الوصول السريع') : L('Add to quick access', 'إضافة إلى الوصول السريع')} onClick={togglePageShortcut}><Pin size={17} fill={pagePinned ? 'currentColor' : 'none'} /></button>}

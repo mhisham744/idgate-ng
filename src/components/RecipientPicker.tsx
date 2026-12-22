@@ -47,6 +47,7 @@ export function RecipientPicker({
   trailing,
   autoFocus,
   exclude,
+  suggestionsInline = false,
 }: {
   label: string
   required?: boolean
@@ -68,6 +69,8 @@ export function RecipientPicker({
   autoFocus?: boolean
   /** actorKeys already chosen in a sibling field (To/Cc/Bcc) — never suggested again. */
   exclude?: Set<string>
+  /** Keep stacked suggestions in the layout so a sheet footer cannot cover them. */
+  suggestionsInline?: boolean
 }) {
   const L = (en: string, ar: string) => (isRtl ? ar : en)
   const inputId = useId()
@@ -262,7 +265,7 @@ export function RecipientPicker({
   )
 
   const list = showList && (
-    <div id={listId} role="listbox" className="rp-list thin-scroll">
+    <div id={listId} role="listbox" className={cx('rp-list thin-scroll', suggestionsInline && variant === 'stacked' && 'rp-list-flow')}>
       {items.map((it, i) =>
         it.kind === 'group' ? (
           <button
@@ -353,8 +356,9 @@ export function RecipientPicker({
       <div className="relative">
         <Search size={15} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
         {input}
-        {list}
+        {!suggestionsInline && list}
       </div>
+      {suggestionsInline && list}
       {error && <p className="rp-error" role="alert">{error}</p>}
     </div>
   )

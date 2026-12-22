@@ -9,7 +9,7 @@ export interface AdvertisingCriteria {
   nationality2: AnyChoice<Country>
   nationality3: AnyChoice<Country>
   residenceCountry: AnyChoice<Country>
-  motherTongue: Language[]
+  motherTongue: AnyChoice<Language>
   cities: string[]
   schools: string[]
   universities: string[]

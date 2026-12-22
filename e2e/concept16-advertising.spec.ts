@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvX0AAAAASUVORK5CYII=', 'base64')
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ status: 404, json: { isolated: true } }))
   await page.route('**/api/state**', route => route.fulfill({ status: 404, json: { isolated: true } }))
   await page.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/media**', route => route.request().method() === 'GET' ? route.fulfill({ contentType: 'image/png', body: png }) : route.fulfill({ status: 503, json: { error: 'media-unavailable' } }))
@@ -101,6 +102,62 @@ async function fillAudience(page: Page) {
   await page.getByRole('checkbox', { name: 'Arabic', exact: true }).check()
   await page.getByRole('button', { name: 'Mother tongue', exact: true }).click()
 }
+
+test('requirement 18: Any defaults include private or missing languages without using their data', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { emptyAdvertisingCriteria, validAdvertisingCriteria, matchesAdvertisingPerson, advertisingRecipients } = await import('/src/lib/advertising.ts')
+    const state = (window as any).adStore.getState(), criteria = emptyAdvertisingCriteria()
+    const person = state.normals.find((item: any) => item.id === 'ad-alpha')
+    const privatePerson = { ...person, privacy: { ...person.privacy, languages: 'closed' } }
+    const unreadable = { ...privatePerson, get motherTongue() { throw new Error('Private language must not be read for Any') } }
+    const defaults = structuredClone([criteria.gender, criteria.age.mode, criteria.nationality1, criteria.nationality2, criteria.nationality3, criteria.residenceCountry, criteria.motherTongue])
+    const missing = matchesAdvertisingPerson({ ...person, motherTongue: undefined }, criteria, state)
+    const privateAny = matchesAdvertisingPerson(unreadable, criteria, state)
+    const specific = ['Arabic', 'English'].map(language => matchesAdvertisingPerson(person, { ...criteria, motherTongue: [language] }, state))
+    const privateSpecific = matchesAdvertisingPerson(unreadable, { ...criteria, motherTongue: ['Arabic'] }, state)
+    const invalid = [[], ['any', 'Arabic'], ['any', 'any'], ['not-a-language']].map(motherTongue => validAdvertisingCriteria({ ...criteria, motherTongue }))
+    const recipients = advertisingRecipients({ ...(window as any).adInput, criteria }, state).map((ref: any) => ref.kind === 'normal' ? ref.normalId : ref.virtualId).sort()
+    criteria.gender.push('Female')
+    return { defaults, valid: validAdvertisingCriteria(emptyAdvertisingCriteria()), missing, privateAny, specific, privateSpecific, invalid, recipients, fresh: emptyAdvertisingCriteria().gender }
+  })
+  expect(result.defaults).toEqual([['any'], 'any', ['any'], ['any'], ['any'], ['any'], ['any']])
+  expect(result).toMatchObject({ valid: true, missing: true, privateAny: true, specific: [true, false], privateSpecific: false, invalid: [false, false, false, false], recipients: ['ad-alpha', 'ad-beta', 'ad-hidden', 'ad-target'], fresh: ['any'] })
+})
+
+test('requirement 18: mobile audience defaults, Any exclusivity, send and account reset work together', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  const choiceLabels = ['Gender', 'Nationality 1', 'Nationality 2', 'Nationality 3', 'Residence country', 'Mother tongue']
+  const expectDefaults = async () => {
+    for (const name of choiceLabels) await expect(page.getByRole('button', { name, exact: true })).toContainText('Any')
+    await expect(page.getByRole('combobox', { name: 'Age · Required', exact: true })).toHaveValue('any')
+  }
+  await expectDefaults()
+  await expect(page.getByText('4 matching accounts', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Mother tongue', exact: true }).click()
+  const languages = page.getByRole('group', { name: 'Mother tongue', exact: true })
+  await expect(languages.getByRole('checkbox', { name: 'Any', exact: true })).toBeChecked()
+  await languages.getByRole('checkbox', { name: 'Arabic', exact: true }).check()
+  await expect(languages.getByRole('checkbox', { name: 'Any', exact: true })).not.toBeChecked()
+  await expect(page.getByText('2 matching accounts', { exact: true })).toBeVisible()
+  await languages.getByRole('checkbox', { name: 'Any', exact: true }).check()
+  await expect(languages.getByRole('checkbox', { name: 'Arabic', exact: true })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Mother tongue', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Title · Required', exact: true }).fill('An open audience')
+  await page.getByRole('button', { name: 'Send post', exact: true }).click()
+  await expect(page.getByText('Post sent and saved', { exact: true })).toBeVisible()
+  const post = await page.evaluate(() => (window as any).adStore.getState().posts[0])
+  expect(post.audience.sort()).toEqual(['n:ad-alpha', 'n:ad-beta', 'n:ad-hidden', 'v:ad-target'])
+  expect(post.savedBy).toHaveLength(1)
+  await expectDefaults()
+  await expect(page.getByRole('textbox', { name: 'Title · Required', exact: true })).toHaveValue('')
+  await page.getByRole('button', { name: 'Mother tongue', exact: true }).click()
+  await languages.getByRole('checkbox', { name: 'Arabic', exact: true }).check()
+  await page.evaluate(() => (window as any).adStore.setState({ active: { kind: 'normal', normalId: 'n_hossam' } }))
+  await expect(page.getByText('Advertising is not available for this account', { exact: true })).toBeVisible()
+  await page.evaluate(() => (window as any).adStore.setState({ active: { kind: 'virtual', virtualId: (window as any).adRole.id } }))
+  await expectDefaults()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
 
 test('mobile composer validates upload failures, retains draft, then sends a durable image post', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 320, height: 740 })

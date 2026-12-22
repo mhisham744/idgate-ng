@@ -47,6 +47,8 @@ export interface AppData {
   tawkeels: Tawkeel[]
   /** Follow relations between natural persons (Concept Note 5/17). */
   follows: import('@/types').Follow[]
+  /** Completed follow windows retain posts delivered before unfollow (requirement 18). */
+  followHistory?: import('@/types/followHistory').FollowWindow[]
 }
 
 // time helpers (runtime app code — Date is fine here)

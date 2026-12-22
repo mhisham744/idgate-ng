@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, Link2, Search, Check } from 'lucide-react'
+import { ChevronLeft, Link2, Search, Check, X } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
 import { Button, Card, Field, Select, Input, EmptyState, Badge, cx } from '@/ui/primitives'
 import type { Validity } from '@/types'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 
 /** A small Open | Limited(from/to) validity control. */
 function ValidityPicker({ value, onChange, L }: { value: Validity; onChange: (v: Validity) => void; L: (en: string, ar: string) => string }) {
@@ -93,15 +94,17 @@ export function LinkPosition() {
   const q = query.trim().toLowerCase()
   const people = useMemo(
     () =>
-      normals.filter(
+      CONCEPT_18_ENABLED && !q ? [] : normals.filter(
         (n) =>
           !q ||
           n.fullName.toLowerCase().includes(q) ||
+          (CONCEPT_18_ENABLED && (n.searchName ?? '').toLowerCase().includes(q)) ||
           (n.internalCode ?? '').toLowerCase().includes(q) ||
           n.contacts.mobile.replace(/\s+/g, '').includes(q.replace(/\s+/g, '')),
       ),
     [normals, q],
   )
+  const selectedPerson = normals.find(n => n.id === nId)
 
   const send = () => {
     if (!authorized || !entId || !vId || !nId) return
@@ -175,13 +178,21 @@ export function LinkPosition() {
               <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={L('Search…', 'بحث…')} className="ps-9" />
             </div>
           </Field>
-          <div className="max-h-52 space-y-1.5 overflow-y-auto thin-scroll pe-0.5">
+          {CONCEPT_18_ENABLED && selectedPerson && !people.some(person => person.id === nId) && (
+            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-gate-200 bg-gate-50 p-2.5">
+              <span className="min-w-0 flex-1 break-words text-sm text-slate-800">{L('Selected:', 'تم اختيار:')} {selectedPerson.fullName}</span>
+              <button type="button" onClick={() => setNId('')} aria-label={L('Remove selected person', 'إزالة الشخص المحدد')} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500"><X size={16} /></button>
+            </div>
+          )}
+          <div className="max-h-52 space-y-1.5 overflow-y-auto thin-scroll pe-0.5" data-testid="link-person-results">
+            {CONCEPT_18_ENABLED && people.length === 0 && <p className="py-2 text-sm text-slate-500">{q ? L('No matching people.', 'لا يوجد أشخاص مطابقون.') : L('Type a name, internal code or mobile number to find a person.', 'اكتب اسمًا أو كودًا داخليًا أو رقم جوال للبحث عن شخص.')}</p>}
             {people.map((n) => {
               const sel = nId === n.id
               return (
                 <button
                   key={n.id}
                   type="button"
+                  aria-pressed={sel}
                   onClick={() => setNId(n.id)}
                   className={cx(
                     'flex w-full items-center gap-2.5 rounded-2xl border p-2.5 text-start transition',

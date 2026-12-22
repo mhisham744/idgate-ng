@@ -1,3 +1,5 @@
+import { followsPost } from '@/lib/followHistory'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { useMemo } from 'react'
 import { useStore } from '@/store'
 import { actorKey } from '@/lib/identity'
@@ -345,6 +347,7 @@ export function useFeed(): Post[] {
   const posts = useStore((s) => s.posts)
   const contactRequests = useStore((s) => s.contactRequests)
   const follows = useStore((s) => s.follows)
+  const followHistory = useStore((s) => s.followHistory)
   const virtuals = useStore((s) => s.virtuals)
   const entities = useStore((s) => s.entities)
 
@@ -372,13 +375,14 @@ export function useFeed(): Post[] {
       if (p.audience) return p.audience.some((k) => keys.has(k))
       for (const k of keys) {
         if (contacts.has(`${k}|${author}`)) return true
-        if (following.has(`${k}|${author}`)) return true
+        if (!CONCEPT_18_ENABLED && following.has(`${k}|${author}`)) return true
       }
+      if (CONCEPT_18_ENABLED && followsPost(p, keys, follows ?? [], followHistory ?? [])) return true
       const area = areaOfKey(author)
       return !!area && myAreas.has(area)
     }
     return posts.filter(reaches).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  }, [keys, posts, contactRequests, follows, virtuals, entities])
+  }, [keys, posts, contactRequests, follows, followHistory, virtuals, entities])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

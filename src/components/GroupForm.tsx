@@ -6,6 +6,8 @@ import { useDirectory } from '@/lib/userScope'
 import { actorKey } from '@/lib/identity'
 import { STRUCTURE_LABELS } from '@/data/reference'
 import { useResolveActor } from '@/components/identity'
+import { RecipientPicker } from '@/components/RecipientPicker'
+import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import type { ActorRef, Group, StructureKind } from '@/types'
 import { Avatar, Badge, Button, Field, Input, Select, Sheet, cx } from '@/ui/primitives'
 
@@ -64,6 +66,11 @@ export function GroupFormSheet({
 
   // Directory people, and other groups (exclude the one being edited).
   const people = dir.people
+  // Preserve selected members while the query changes, including historic members
+  // who are no longer offered in the current directory.
+  const selectedPeople: ActorRef[] = memberKeys.map(key => key.startsWith('v:')
+    ? { kind: 'virtual', virtualId: key.slice(2) }
+    : { kind: 'normal', normalId: key.slice(2) })
   const otherGroups = dir.groups.filter((g) => g.id !== group?.id)
 
   const toggle = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) =>
@@ -123,7 +130,23 @@ export function GroupFormSheet({
         </Field>
 
         {/* People from the directory */}
-        <div className="space-y-2">
+        {CONCEPT_18_ENABLED ? <div className="min-w-0 space-y-2">
+          <RecipientPicker
+            suggestionsInline
+            label={L('People (from your directory)', 'أشخاص (من دليلك)')}
+            options={people}
+            groups={[]}
+            refs={selectedPeople}
+            groupIds={[]}
+            onChangeRefs={refs => setMemberKeys(refs.map(actorKey))}
+            onChangeGroupIds={() => {}}
+            resolveName={ref => resolve(ref).displayName}
+            resolveLabel={ref => { const info = resolve(ref); return [info.displayName, info.address].filter(Boolean).join(' · ') }}
+            placeholder={L('Search your directory…', 'ابحث في دليلك…')}
+            isRtl={isRtl}
+          />
+          <p className="text-xs text-slate-500">{people.length ? L('Type to find people. You can select more than one.', 'اكتب للبحث عن أشخاص. يمكنك اختيار أكثر من شخص.') : L('No one in your directory yet.', 'لا أحد في دليلك بعد.')}</p>
+        </div> : <div className="space-y-2">
           <div className="flex items-center gap-1.5">
             <User size={14} className="text-slate-400" />
             <span className="text-sm font-medium text-slate-700">{L('People (from your directory)', 'أشخاص (من دليلك)')}</span>
@@ -157,7 +180,7 @@ export function GroupFormSheet({
               })}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Structure-node criteria — authorized virtual (entity) owners only */}
         {authorized && ownerEntityId && entityNodes.length > 0 && (

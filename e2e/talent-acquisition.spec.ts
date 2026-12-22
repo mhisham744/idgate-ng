@@ -27,6 +27,7 @@ async function installCandidates(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ status: 404, json: { isolated: true } }))
   await page.route('**/api/state**', route => route.fulfill({ status: 404, json: {} }))
   await page.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
   await page.goto('/', { waitUntil: 'domcontentloaded' })
@@ -153,7 +154,7 @@ test('talent profile opens by click, double click and keyboard; details remain r
   await expect(result).toHaveCount(0)
 })
 
-test('talent profile respects role-level delegation display and retains visible employment details', async ({ page }) => {
+test('talent profile excludes all delegation details and retains visible employment details', async ({ page }) => {
   await page.evaluate(() => {
     const store = (window as any).talentStore
     store.setState({ virtuals: store.getState().virtuals.map((role: any) => role.id === 'qa-current' ? { ...role, delegationDisplay: false, links: role.links.map((link: any) => ({ ...link, delegations: [{ subject: 'CONFIDENTIAL_PURCHASING_GRANT', limit: 'PRIVATE_APPROVAL_LIMIT', limitAmount: 999999 }] })) } : role.id === 'qa-former' ? { ...role, delegationDisplay: true, links: role.links.map((link: any) => ({ ...link, delegation: { subject: 'PUBLIC_LEGACY_GRANT', limit: 'PUBLIC_APPROVAL_LIMIT' }, delegations: undefined })) } : role) })
@@ -162,13 +163,13 @@ test('talent profile respects role-level delegation display and retains visible 
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await page.getByTestId('talent-result').click()
   const dialog = page.getByRole('dialog', { name: 'Account master data' })
-  for (const value of ['Northstar Labs', 'Engineering Manager', 'Cedar Studio', 'PUBLIC_LEGACY_GRANT', 'PUBLIC_APPROVAL_LIMIT']) await expect(dialog).toContainText(value)
-  for (const value of ['CONFIDENTIAL_PURCHASING_GRANT', 'PRIVATE_APPROVAL_LIMIT', '999,999']) await expect(dialog).not.toContainText(value)
+  for (const value of ['Northstar Labs', 'Engineering Manager', 'Cedar Studio', '2020', '2024']) await expect(dialog).toContainText(value)
+  for (const value of ['CONFIDENTIAL_PURCHASING_GRANT', 'PRIVATE_APPROVAL_LIMIT', '999,999', 'PUBLIC_LEGACY_GRANT', 'PUBLIC_APPROVAL_LIMIT']) await expect(dialog).not.toContainText(value)
   await page.evaluate(() => {
     const store = (window as any).talentStore
     store.setState({ virtuals: store.getState().virtuals.map((role: any) => role.id === 'qa-current' ? { ...role, delegationDisplay: true } : role) })
   })
-  await expect(dialog).toContainText('CONFIDENTIAL_PURCHASING_GRANT')
+  await expect(dialog).not.toContainText('CONFIDENTIAL_PURCHASING_GRANT')
   await page.evaluate(() => {
     const store = (window as any).talentStore
     store.setState({ virtuals: store.getState().virtuals.map((role: any) => role.id === 'qa-current' ? { ...role, delegationDisplay: false } : role) })
@@ -179,8 +180,8 @@ test('talent profile respects role-level delegation display and retains visible 
   await page.getByLabel('First name', { exact: true }).fill('Amina')
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await page.getByTestId('talent-result').click()
-  await expect(dialog).toContainText('CONFIDENTIAL_PURCHASING_GRANT')
-  await expect(dialog).toContainText('PRIVATE_APPROVAL_LIMIT')
+  for (const value of ['Northstar Labs', 'Engineering Manager', 'Cedar Studio']) await expect(dialog).toContainText(value)
+  for (const value of ['CONFIDENTIAL_PURCHASING_GRANT', 'PRIVATE_APPROVAL_LIMIT', '999,999', 'PUBLIC_LEGACY_GRANT', 'PUBLIC_APPROVAL_LIMIT']) await expect(dialog).not.toContainText(value)
 })
 
 test.describe('talent touch interaction', () => {
