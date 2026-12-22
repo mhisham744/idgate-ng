@@ -37,6 +37,8 @@ Before implementation, the live read-only snapshot was saved outside the reposit
 
 Revision 561, 437261 bytes, SHA256 94400da3bc8ac76f880224a77344271b89b83f3671672a384fe5ade866b078ae. Directory mode 0700; files mode 0600. A fresh capture is also taken before promotion. No live fixtures are used in QA.
 
+The pre-promotion capture is retained in /Users/I334056/.codex/backups/idgate-ng/pre-concept-18-promotion/ and the post-promotion capture in /Users/I334056/.codex/backups/idgate-ng/post-concept-18-promotion/. Both remain revision 561 with the same bytes and hash as the initial backup. Requirement 18 publication did not change the shared workspace.
+
 ## Verify the compiled rollback
 
     VITE_CONCEPT_18_ENABLED=false npx vite build --outDir /tmp/idgate-concept18-off-dist

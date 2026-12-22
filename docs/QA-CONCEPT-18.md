@@ -43,3 +43,21 @@ Initial browser failures caused by outdated test selectors and duplicate Vite HM
 - App TypeScript, production and feature-off builds, independent review and whitespace checks passed. The existing bundle-size advisory remains.
 
 Local artifacts and logs are under /tmp/idgate-concept18-*. Source, backup and deployment identifiers are recorded with the release after verification.
+
+## Release identifiers
+
+- Application commit: 66718a4 (feature/concept-18).
+- Immutable deployment: https://idgate-5o0q7husq-mhisham744s-projects.vercel.app.
+- Deployment ID: dpl_7QtnUfRSNqGM4VhTEXqjdMJG45R5.
+- Public classic URL: https://idgate-ng.vercel.app/.
+- Previous immutable deployment and private backup: [rollback guide](CONCEPT-18-ROLLBACK.md).
+
+## Published verification
+
+- Public version 1.11.0, build 1797959332017. Release tag v1.11.0 points to application commit 66718a4; pre-concept-18-v1.10.0 preserves the starting point.
+- Twelve hosted journeys passed on the exact promoted deployment: requirement 18, requirement 17 and baseline sign-in/navigation/mobile/Excel export, each in Chromium/WebKit at 1440px/320px. Every fixture API request was intercepted.
+- Public app GET 200 serves the expected build. Shared-state GET 200 remains revision 561; a matching-revision GET returns 304 with zero body; old protocol returns 428.
+- Initial, pre-promotion and post-promotion snapshots are identical: 437261 bytes, SHA256 94400da3bc8ac76f880224a77344271b89b83f3671672a384fe5ade866b078ae. No live test records or data replacements occurred.
+- The bounded deployment runtime-error scan returned zero error records with no omitted interval or remaining page. This is a release-time check, not continuous monitoring.
+
+Hosted results: /tmp/idgate-concept18-hosted/results.json, /tmp/idgate-concept18-hosted-baseline/results.json and /tmp/idgate-concept18-hosted-17/results.json. Live endpoint checks: /tmp/idgate-concept18-live-check.json.
