@@ -1,4 +1,4 @@
-import type { ActorRef, Country, Language } from '@/types'
+import type { ActorRef, Country, Language } from './index.js'
 
 export type AdvertisingType = 'advertising' | 'publishing'
 export type AnyChoice<T extends string> = (T | 'any')[]

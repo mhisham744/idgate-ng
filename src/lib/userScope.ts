@@ -83,7 +83,7 @@ export function threadHasUnseen(rc: NoteRecipient, keys: Set<string>): boolean {
  *  - 'active'  → only the currently active account.
  * The single source of truth shared by the screens and the tab badges.
  */
-export function useInboxScopeKeys(): Set<string> {
+export function useInboxScopeKeys(scopeOverride?: 'all'): Set<string> {
   // Driven by the "Unified inbox" setting:
   //  - 'unified' → the signed-in person + every owned/linked virtual identity.
   //  - 'active'  → only the currently active account (per-account independence).
@@ -94,19 +94,19 @@ export function useInboxScopeKeys(): Set<string> {
   const myActorKeys = useStore((s) => s.myActorKeys)
 
   return useMemo(() => {
-    if (scope === 'unified') return new Set(myActorKeys())
+    if (scopeOverride === 'all' || scope === 'unified') return new Set(myActorKeys())
     const keys = new Set<string>()
     if (active) keys.add(actorKey(active))
     return keys
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, scope, normalId, virtuals, myActorKeys])
+  }, [active, scope, scopeOverride, normalId, virtuals, myActorKeys])
 }
 
 /**
  * USER-LEVEL aggregation across the signed-in person and ALL their virtual
  * accounts — the single source of truth for the Home status bar.
  */
-export function useMyInbox(): MyInbox {
+export function useMyInbox(scopeOverride?: 'all'): MyInbox {
   const normalId = useStore((s) => s.normalId)
   const active = useStore((s) => s.active)
   const virtuals = useStore((s) => s.virtuals)
@@ -122,7 +122,7 @@ export function useMyInbox(): MyInbox {
     // "Unified inbox" setting: unified → union across the person + all owned
     // identities; active → the active account only (per-account independence).
     const keys = new Set<string>()
-    if (scope === 'unified') myActorKeys().forEach((k) => keys.add(k))
+    if (scopeOverride === 'all' || scope === 'unified') myActorKeys().forEach((k) => keys.add(k))
     else if (active) keys.add(actorKey(active))
 
     const now = Date.now()
@@ -170,7 +170,7 @@ export function useMyInbox(): MyInbox {
     const incomingLinks = linkRequests.filter((l) => l.status === 'pending' && l.targetNormalId === normalId)
 
     return { keys, unreadMessages, unreadNotes, nonReactedNotes, senderPending, senderUnread, myDuties, datedItems, sentPendingContacts, sentPendingLinks, incomingContacts, incomingLinks }
-  }, [normalId, active, virtuals, messages, notifications, contactRequests, linkRequests, entities, scope, myActorKeys])
+  }, [normalId, active, virtuals, messages, notifications, contactRequests, linkRequests, entities, scope, scopeOverride, myActorKeys])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -57,6 +57,7 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]].fi
       await context.route('**/api/**', async route => {
         const path = new URL(route.request().url()).pathname
         if (path === '/api/state') { stateRequests++; return route.fulfill({ status: 404, json: { isolated: true } }) }
+        if (path === '/api/presence') return route.fulfill({ json: { now: Date.now(), people: {} } })
         if (path === '/api/egypt-news') return route.fulfill({ json: { items: [] } })
         if (path === '/api/media') {
           if (route.request().method() === 'GET') return route.fulfill({ contentType: 'image/png', body: png })
@@ -96,7 +97,7 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]].fi
         for (const name of ['IDGate Pass', 'IDGate Note', 'Advertising']) await expect(page.locator('.cw-tool-item').filter({ hasText: name })).toContainText('Open tool')
 
         await go('/settings/entity/e_nestle')
-        await expect(page.locator('.classic-entity-tabs button').last()).toHaveText('Marketing Services')
+        await expect(page.locator('.classic-entity-tabs button').filter({ hasText: 'Marketing Services' })).toBeVisible()
         await activate(page.getByRole('button', { name: 'Marketing Services', exact: true }))
         await expect(page.getByRole('switch', { name: 'Marketing Services', exact: true })).toHaveAttribute('aria-checked', 'true')
         await fits(); await shot('marketing-services')

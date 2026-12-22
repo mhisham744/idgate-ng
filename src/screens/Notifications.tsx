@@ -28,6 +28,7 @@ import { ReceiptCard } from '@/components/ReceiptCard'
 import { NOTE_KIND_LABELS, RATING_LABELS, RATING_ORDER, EVAL_TYPE_LABELS, ASSESSMENT_TYPE_OPTIONS, assessmentTypeLabel, PAY_METHOD_LABELS, PAY_NOW_ENABLED } from '@/data/reference'
 import type { EvalType } from '@/data/reference'
 import { useInboxScopeKeys } from '@/lib/userScope'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { hasCompleteAssessment, isAssessmentPastDeadline, isNoteClosed, isNotResponded, noteNeedsAttention, notificationHasUnseen } from '@/lib/notifications'
 import { assessmentSummary, downloadNoteWorkbook, recipientStatusLabel } from '@/lib/noteExport'
 import { VacancyLog } from '@/screens/Vacancies'
@@ -149,7 +150,7 @@ export function Notifications() {
 
   const [openId, setOpenId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const requestedFolder = searchParams.get('folder')
   const [folder, setFolder] = useState<Folder>(() => FOLDERS.some(f => f.key === requestedFolder) ? requestedFolder as Folder : 'inbox')
   useEffect(() => { if (FOLDERS.some(f => f.key === requestedFolder)) setFolder(requestedFolder as Folder) }, [requestedFolder])
@@ -157,7 +158,14 @@ export function Notifications() {
   const [adv, setAdv] = useState<AdvCriteria>(EMPTY_ADV)
 
   // The set of identities that count as "me" for the inbox (per the scope setting).
-  const keys = useInboxScopeKeys()
+  const topBarScope = CONCEPT_17_ENABLED && searchParams.get('scope') === 'all'
+  const keys = useInboxScopeKeys(topBarScope ? 'all' : undefined)
+  const requestedNote = CONCEPT_17_ENABLED ? searchParams.get('note') : null
+  useEffect(() => {
+    // A deep link is only a selection; it never grants access to someone else's thread.
+    if (requestedNote && notifications.some(n => n.id === requestedNote &&
+      (keys.has(actorKey(n.from)) || (n.recipients ?? []).some(rc => keys.has(actorKey(rc.ref)))))) setOpenId(requestedNote)
+  }, [requestedNote, keys, notifications])
 
   // Resolved name + address of an actor, lowercased, for substring matching.
   const resolveText = (r: ActorRef) => {
@@ -242,7 +250,7 @@ export function Notifications() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mine, folder, adv, query, keys])
 
-  const openNote = openId ? notifications.find((n) => n.id === openId) ?? null : null
+  const openNote = openId ? mine.find((n) => n.id === openId) ?? null : null
 
   if (!active) return null
 
@@ -318,7 +326,10 @@ export function Notifications() {
       <NoteThreadSheet
         note={openNote}
         keys={keys}
-        onClose={() => setOpenId(null)}
+        onClose={() => {
+          setOpenId(null)
+          if (requestedNote) { const next = new URLSearchParams(searchParams); next.delete('note'); setSearchParams(next, { replace: true }) }
+        }}
         resolveName={(r) => resolve(r).displayName}
         isRtl={isRtl}
         lang={lang}

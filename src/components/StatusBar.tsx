@@ -7,7 +7,9 @@ import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { useMyInbox } from '@/lib/userScope'
 import { actorKey, relativeTime } from '@/lib/identity'
-import { ActorLine } from '@/components/identity'
+import { ActorLine, useResolveActor } from '@/components/identity'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { usePersonPresence } from '@/lib/presence'
 import { NOTE_KIND_LABELS } from '@/data/reference'
 import { isNotResponded, noteHasUnseen } from '@/lib/notifications'
 import { MiniCalendar } from '@/components/MiniCalendar'
@@ -48,27 +50,31 @@ const STATUS_TONE: Record<NoteStatus, 'slate' | 'green' | 'amber' | 'red' | 'tea
 export function StatusBar() {
   const { t, lang, isRtl } = useLang()
   const navigate = useNavigate()
-  const inbox = useMyInbox()
+  const inbox = useMyInbox(CONCEPT_17_ENABLED ? 'all' : undefined)
 
   const normals = useStore((s) => s.normals)
   const virtuals = useStore((s) => s.virtuals)
-  const presence = useStore((s) => s.myPresence())
+  const normalId = useStore(s => s.normalId)
+  const automaticPresence = usePersonPresence(CONCEPT_17_ENABLED ? normalId : null)
+  const legacyPresence = useStore((s) => s.myPresence())
+  const presence = CONCEPT_17_ENABLED ? automaticPresence : legacyPresence
   const setPresence = useStore((s) => s.setPresence)
   const active = useStore((s) => s.active)
   const notifications = useStore((s) => s.notifications)
   const activeKey = active ? actorKey(active) : ''
-  // Duties belong to the acting account even when the inbox combines identities.
+  // Top-bar duties cover every identity independently of the inbox preference.
+  const dutyKeys = CONCEPT_17_ENABLED ? inbox.keys : new Set([activeKey])
   const duties = notifications.filter((n) => !n.cancelled && n.needsResponse &&
-    (n.recipients ?? []).some((rc) => actorKey(rc.ref) === activeKey && rc.status !== 'closed'))
+    (n.recipients ?? []).some((rc) => dutyKeys.has(actorKey(rc.ref)) && rc.status !== 'closed'))
 
   const [sheet, setSheet] = useState<null | 'pending' | 'duties' | 'calendar' | 'status'>(null)
   const close = () => setSheet(null)
 
   const keys = inbox.keys
 
-  const goNote = () => {
+  const goNote = (note: Notification) => {
     close()
-    navigate('/notifications')
+    navigate(CONCEPT_17_ENABLED ? '/notifications?scope=all&note=' + encodeURIComponent(note.id) : '/notifications')
   }
 
   return (
@@ -86,7 +92,7 @@ export function StatusBar() {
         <Cell
           icon={
             <span className="relative flex h-5 w-5 items-center justify-center">
-              <span className={cx('h-3.5 w-3.5 rounded-full', PRESENCE_DOT[presence])} />
+              <span data-presence={presence} aria-label={t(PRESENCE_KEY[presence])} className={cx('h-3.5 w-3.5 rounded-full', PRESENCE_DOT[presence])} />
             </span>
           }
           label={t('status')}
@@ -148,9 +154,9 @@ export function StatusBar() {
         ) : null}
       </Sheet>
 
-      {/* Open subjects for the active recipient, with only that account's status. */}
+      {/* Open subjects across owned accounts, with each recipient's own status. */}
       <Sheet open={sheet === 'duties'} onClose={close} title={t('duties')}>
-        <NoteList notes={duties.map((n) => ({ note: n, dot: noteHasUnseen(n, new Set([activeKey])) }))} emptyLabel={t('duties')} onOpen={goNote} lang={lang} isRtl={isRtl} statusMode="own" recipientKey={activeKey} />
+        <NoteList notes={duties.map((n) => ({ note: n, dot: noteHasUnseen(n, dutyKeys) }))} emptyLabel={t('duties')} onOpen={goNote} lang={lang} isRtl={isRtl} statusMode="own" recipientKeys={dutyKeys} />
       </Sheet>
 
       <Sheet open={sheet === 'calendar'} onClose={close} title={t('calendar')}>
@@ -159,10 +165,12 @@ export function StatusBar() {
 
       <Sheet open={sheet === 'status'} onClose={close} title={t('status')}>
         <div className="space-y-1.5 py-1">
+          {CONCEPT_17_ENABLED && <p className="mb-3 text-sm leading-relaxed text-slate-600">{isRtl ? 'تُحدّث حالتك تلقائيًا حسب نشاطك في التطبيق، وتظهر في الدليل وعند اختيار المستلمين.' : 'Your status updates automatically from your activity and appears in the directory and recipient lists.'}</p>}
           {PRESENCE_ORDER.map((p) => (
             <button
               key={p}
               type="button"
+              disabled={CONCEPT_17_ENABLED}
               onClick={() => {
                 setPresence(p)
                 close()
@@ -175,7 +183,9 @@ export function StatusBar() {
               )}
             >
               <span className={cx('h-3 w-3 shrink-0 rounded-full', PRESENCE_DOT[p])} />
-              <span className="flex-1 text-sm font-medium text-slate-800">{t(PRESENCE_KEY[p])}</span>
+              <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">{t(PRESENCE_KEY[p])}
+                {CONCEPT_17_ENABLED && <span className="mt-0.5 block text-xs font-normal text-slate-500">{presenceExplanation(p, isRtl)}</span>}
+              </span>
               {presence === p && <Check size={18} className="shrink-0 text-gate-600" />}
             </button>
           ))}
@@ -192,16 +202,17 @@ function NoteList({
   lang,
   isRtl,
   statusMode,
-  recipientKey,
+  recipientKeys,
 }: {
   notes: { note: Notification; dot: boolean }[]
   emptyLabel: string
-  onOpen: () => void
+  onOpen: (note: Notification) => void
   lang: 'en' | 'ar'
   isRtl: boolean
   statusMode?: 'summary' | 'own'
-  recipientKey?: string
+  recipientKeys?: Set<string>
 }) {
+  const resolve = useResolveActor()
   if (notes.length === 0) return <EmptyState title={emptyLabel} subtitle={isRtl ? 'لا يوجد شيء.' : 'Nothing here.'} />
   return (
     <div className="space-y-2 py-1">
@@ -209,7 +220,7 @@ function NoteList({
         <button
           key={note.id}
           type="button"
-          onClick={onOpen}
+          onClick={() => onOpen(note)}
           className="flex w-full items-start gap-2 rounded-2xl border border-slate-100 p-3 text-start transition hover:bg-slate-50"
         >
           {dot && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-rose-500" />}
@@ -222,8 +233,11 @@ function NoteList({
             {statusMode && (
               <div className="mt-1 flex flex-wrap gap-1">
                 {statusMode === 'summary' ? <NoteStatusCounts note={note} isRtl={isRtl} /> :
-                  (note.recipients ?? []).filter((rc) => actorKey(rc.ref) === recipientKey).slice(0, 1).map((rc) => (
-                    <Badge key={actorKey(rc.ref)} tone={STATUS_TONE[rc.status]}>{statusText(rc.status, isRtl)}</Badge>
+                  (note.recipients ?? []).filter((rc) => recipientKeys?.has(actorKey(rc.ref))).map((rc) => (
+                    <span key={actorKey(rc.ref)} className="flex max-w-full items-center gap-1.5">
+                      {CONCEPT_17_ENABLED && <span className="min-w-0 truncate text-[10px] text-slate-500">{resolve(rc.ref).displayName}</span>}
+                      <Badge tone={STATUS_TONE[rc.status]}>{statusText(rc.status, isRtl)}</Badge>
+                    </span>
                   ))}
               </div>
             )}
@@ -240,6 +254,16 @@ function statusText(status: NoteStatus, isRtl: boolean) {
     rejected: ['Rejected', 'مرفوض'], clarify: ['Clarify', 'توضيح'], closed: ['Closed', 'مغلق'],
   }
   return labels[status][isRtl ? 1 : 0]
+}
+
+function presenceExplanation(presence: Presence, isRtl: boolean): string {
+  const labels: Record<Presence, [string, string]> = {
+    active: ['Using the app', 'تستخدم التطبيق'],
+    busy: ['No activity for 5 minutes', 'لا يوجد نشاط منذ ٥ دقائق'],
+    away: ['No activity for 10 minutes', 'لا يوجد نشاط منذ ١٠ دقائق'],
+    closed: ['Outside the app or offline', 'خارج التطبيق أو غير متصل'],
+  }
+  return labels[presence][isRtl ? 1 : 0]
 }
 
 function NoteStatusCounts({ note, isRtl }: { note: Notification; isRtl: boolean }) {

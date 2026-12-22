@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
-import { personalAddress, formatDate } from '@/lib/identity'
+import { personalAddress, formatDate, virtualAddress } from '@/lib/identity'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { RECRUITMENT_LANGUAGES } from '@/lib/recruitment'
 import { VerificationBadge, levelOf } from '@/components/VerificationBadge'
 import {
@@ -678,6 +679,10 @@ export function PersonalMasterData() {
                           {linkStatusLabel(link.status as 'active' | 'blocked' | 'unlinked')}
                         </span>
                       </div>
+                      {CONCEPT_17_ENABLED && ent && <div className="mt-2 min-w-0 text-[11px]" data-testid="personal-virtual-address">
+                        <div className="text-slate-500">{L('Virtual internal address', 'العنوان الداخلي للحساب الافتراضي')}</div>
+                        <div dir="ltr" className="mt-0.5 break-all font-address text-slate-700">{virtualAddress({ ...v, linkedNormalId: me.id }, ent, me)}</div>
+                      </div>}
                       <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-slate-400">
                         <span>{L('Connected', 'ارتبط')}: <span dir="ltr">{formatDate(link.connectedAt ?? v.createdAt, lang)}</span></span>
                         <span>{L('Disconnected', 'انفصل')}: <span dir="ltr">{isActive ? L('Present', 'حتى الآن') : link.disconnectedAt ? formatDate(link.disconnectedAt, lang) : '—'}</span></span>

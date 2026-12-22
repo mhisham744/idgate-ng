@@ -5,6 +5,7 @@ import type { ActorRef } from '@/types'
 import { actorKey } from '@/lib/identity'
 import { cx } from '@/ui/primitives'
 import './recipient-picker.css'
+import { PresenceIndicator } from './PresenceIndicator'
 
 export interface PickerGroup {
   id: string
@@ -208,6 +209,7 @@ export function RecipientPicker({
       {refs.map((r) => (
         <span key={actorKey(r)} className={cx('rp-chip', r.kind === 'virtual' ? 'rp-chip-virtual' : 'rp-chip-person')} title={resolveLabel(r)}>
           {r.kind === 'virtual' ? <Building2 size={12} aria-hidden /> : <User size={12} aria-hidden />}
+          <PresenceIndicator actor={r} />
           <span className="rp-chip-text">{resolveName(r)}</span>
           <button type="button" onClick={() => removeRef(actorKey(r))} aria-label={`${L('Remove', 'إزالة')} ${resolveName(r)}`}>
             <X size={12} />
@@ -292,6 +294,7 @@ export function RecipientPicker({
           >
             {it.r.kind === 'virtual' ? <Building2 size={15} className="rp-option-icon" /> : <User size={15} className="rp-option-icon" />}
             <span className="rp-option-text">{resolveLabel(it.r)}</span>
+            <PresenceIndicator actor={it.r} />
           </button>
         ),
       )}
@@ -308,6 +311,7 @@ export function RecipientPicker({
         >
           <AtSign size={15} className="rp-option-icon" />
           <span className="rp-option-text">{resolveLabel(addressRef)}</span>
+          <PresenceIndicator actor={addressRef} />
           <span className="rp-option-meta">{L('by address', 'بالعنوان')}</span>
         </button>
       )}

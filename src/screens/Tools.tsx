@@ -1,3 +1,4 @@
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { useMemo, useState } from 'react'
 import { ChevronRight, Send, Info, Plus, X as XIcon, Bell, WalletCards, ShieldCheck, FilePlus2, MessageCircle, ArrowUpRight, BarChart3, Vote, Users, Briefcase, Search, FileBadge, FileText, Megaphone, Camera, MapPin, Video, Calculator, ArrowLeftRight, CalendarDays } from 'lucide-react'
 import './classic-workspace.css'
@@ -35,14 +36,14 @@ import type { EvalType } from '@/data/reference'
 import type { ActorRef, TransactionKey } from '@/types'
 
 const TOOL_ICONS: Partial<Record<TransactionKey, typeof Info>> = {
-  'tool.valuation': BarChart3, 'tool.voting': Vote, 'tool.election': Users,
+  'tool.announcement': Megaphone, 'tool.valuation': BarChart3, 'tool.voting': Vote, 'tool.election': Users,
   'tool.createVacancy': Briefcase, 'tool.displayVacancy': Search, 'tool.talentAcquisition': Users,
   'tool.idgatePass': FileBadge, 'tool.idgateNote': FileText, 'tool.complaint': MessageCircle,
   'tool.meeting': CalendarDays, 'tool.conference': Users, 'tool.advertising': Megaphone,
   'tool.publishing': FileText, 'tool.location': MapPin, 'tool.camera': Camera,
   'tool.videos': Video, 'tool.calculator': Calculator, 'tool.converter': ArrowLeftRight,
 }
-const WORKFLOW_TOOLS: TransactionKey[] = ['tool.createVacancy', 'tool.displayVacancy', 'tool.talentAcquisition', ...(CONCEPT_16_ENABLED ? ['tool.idgatePass', 'tool.idgateNote', 'tool.advertising'] as TransactionKey[] : [])]
+const WORKFLOW_TOOLS: TransactionKey[] = ['tool.announcement', 'tool.createVacancy', 'tool.displayVacancy', 'tool.talentAcquisition', ...(CONCEPT_16_ENABLED ? ['tool.idgatePass', 'tool.idgateNote', 'tool.advertising'] as TransactionKey[] : [])]
 const HIDDEN_TOOLS: TransactionKey[] = ['tool.complaint', 'tool.meeting', 'tool.conference', 'tool.location', 'tool.camera', 'tool.videos', 'tool.calculator', 'tool.converter']
 
 export function Tools() {
@@ -78,6 +79,7 @@ export function Tools() {
   const { options: recipientOptions, pickerGroups, expandGroup } = useRecipientSources()
 
   function openTool(key: TransactionKey) {
+    if (CONCEPT_17_ENABLED && key === 'tool.announcement') return navigate('/tools/announcement')
     if (CONCEPT_16_ENABLED) {
       if (key === 'tool.idgatePass') return navigate('/tools/idgate-pass')
       if (key === 'tool.idgateNote') return navigate('/tools/idgate-note')
@@ -120,7 +122,7 @@ export function Tools() {
           </div>
         </section>
 
-        <section className="cw-tool-trust">
+        {!CONCEPT_17_ENABLED && <><section className="cw-tool-trust">
           <div className="cw-section-heading"><h2>{t('credentialsTrust')}</h2></div>
           <div className="cw-tool-feature-grid">
             <button type="button" className="cw-tool-feature cw-tool-wallet" onClick={() => navigate('/tools/wallet')}>
@@ -143,7 +145,7 @@ export function Tools() {
               <span className="cw-tool-icon"><MessageCircle size={20} /></span><span><strong>{L('WhatsApp test', 'اختبار واتساب')}</strong><small>{L('Exchange messages with your test agent.', 'تبادل الرسائل مع وكيلك التجريبي.')}</small></span><ArrowUpRight size={17} />
             </button>
           </section>
-        </section>
+        </section></>}
       </div>
 
       {/* Demo-only info sheet */}

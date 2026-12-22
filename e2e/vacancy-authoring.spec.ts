@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/presence**', route => route.fulfill({ json: { statuses: {} } }))
   await page.route('**/api/state**', route => route.fulfill({ status: 404, json: { isolated: true } }))
   await page.route('**/api/egypt-news**', route => route.fulfill({ json: { items: [] } }))
   await page.goto('/', { waitUntil: 'domcontentloaded' })
@@ -55,7 +56,7 @@ test('publishing sends complete individual alerts once, respects opt-ins and ded
     const alerts = get().messages.map((message: any) => ({ to: message.to, cc: message.cc, bcc: message.bcc, from: message.from, body: message.body, thread: message.threadId }))
     const second = get().postVacancy({ ...(window as any).vacancyFields, title: 'Directory only', status: 'open', notificationAlert: false, directoryAlerts: [selected, optedOut] })
     const directoryOnly = get().messages.filter((message: any) => message.subject.endsWith('Directory only'))
-    return { silentDraft, posted, again, address: draft.messageAddress, alerts, directoryOnly: directoryOnly.map((message: any) => message.to), secondStatus: get().vacancies.find((v: any) => v.id === second)?.status,
+    return { silentDraft, posted, again, address: draft.messageAddress, alerts, directoryOnly: directoryOnly.map((message: any) => message.bcc), secondStatus: get().vacancies.find((v: any) => v.id === second)?.status,
       canonicalSelections: draft.directoryAlerts, creatorId: creator.id }
   })
   expect(result.silentDraft).toBe(true)
@@ -64,10 +65,10 @@ test('publishing sends complete individual alerts once, respects opt-ins and ded
   expect(result.address).toBe('Hossam.Fouad,CEO@Nestle.Com.JSC')
   expect(result.alerts).toHaveLength(3)
   expect(new Set(result.alerts.map(alert => alert.thread)).size).toBe(3)
-  expect(result.alerts.flatMap(alert => alert.to).map(ref => ref.kind === 'normal' ? ref.normalId : ref.virtualId).sort()).toEqual(['n_mohamed', 'n_sara', 'qa-opted-in-role'])
+  expect(result.alerts.flatMap(alert => alert.bcc).map(ref => ref.kind === 'normal' ? ref.normalId : ref.virtualId).sort()).toEqual(['n_mohamed', 'n_sara', 'qa-opted-in-role'])
   for (const alert of result.alerts) {
-    expect(alert.to).toHaveLength(1)
-    expect(alert.cc).toBeUndefined(); expect(alert.bcc).toBeUndefined()
+    expect(alert.to).toHaveLength(0)
+    expect(alert.cc).toBeUndefined(); expect(alert.bcc).toHaveLength(1)
     expect(alert.from.virtualId).toBe(result.creatorId)
     for (const part of ['Organization: Nestle', 'Job name: Research Lead', 'Job description: Research customer needs', 'Country: Egypt', 'City: Cairo',
       'Working hours: Full Time', 'Working location: Remote', 'Industry: Manufacturing', 'Required qualification: Bachelor degree',
@@ -76,6 +77,50 @@ test('publishing sends complete individual alerts once, respects opt-ins and ded
   expect(result.canonicalSelections).toHaveLength(5)
   expect(result.directoryOnly).toEqual([[{ kind: 'normal', normalId: 'n_sara' }]])
   expect(result.secondStatus).toBe('open')
+})
+
+for (const replyAction of ['Reply', 'Reply all']) test(`BCC vacancy ${replyAction} stays private between candidate and sender`, async ({ page }) => {
+  const original = await page.evaluate(() => {
+    const store = (window as any).vacancyAuthorStore
+    const get = () => store.getState()
+    const creator = (window as any).vacancyCreator
+    const recipients = ['n_mohamed', 'n_sara'].map(normalId => ({ kind: 'normal', normalId }))
+    store.setState({ normals: get().normals.map((person: any) => ({ ...person, vacancyNotification: recipients.some(ref => ref.normalId === person.id) })),
+      contactRequests: recipients.map((to, index) => ({ id: 'private-contact-' + index, status: 'accepted',
+        from: { kind: 'virtual', virtualId: creator.id }, to, createdAt: new Date().toISOString() })) })
+    get().postVacancy({ ...(window as any).vacancyFields, title: 'QA private vacancy', status: 'open', directoryAlerts: recipients })
+    const envelopes = get().messages.filter((message: any) => message.subject.endsWith('QA private vacancy'))
+    get().signIn('n_mohamed')
+    get().setActive({ kind: 'normal', normalId: 'n_mohamed' })
+    location.hash = '#/messages'
+    return { envelopes, creatorId: creator.id }
+  })
+  expect(original.envelopes).toHaveLength(2)
+  await page.locator('.classic-mail-open').filter({ hasText: 'QA private vacancy' }).click()
+  await expect(page.locator('.classic-mail-thread-dialog')).not.toContainText('Sara')
+  await expect(page.locator('.classic-mail-thread-dialog').getByRole('button', { name: replyAction, exact: true })).toBeEnabled()
+  await page.locator('.classic-mail-thread-dialog').getByRole('button', { name: replyAction, exact: true }).click()
+  await expect(page.locator('.classic-mail-compose-dialog')).toContainText('1 recipient')
+  await expect(page.locator('.classic-mail-compose-dialog')).not.toContainText('Sara')
+  await page.locator('.classic-mail-compose-dialog textarea').fill('My private application details')
+  await page.locator('.classic-mail-compose-dialog').getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.locator('.classic-mail-compose-dialog')).toHaveCount(0)
+  const reply = await page.evaluate(() => {
+    const store = (window as any).vacancyAuthorStore
+    const message = store.getState().messages.find((item: any) => item.body === 'My private application details')
+    store.getState().signIn('n_sara')
+    store.getState().setActive({ kind: 'normal', normalId: 'n_sara' })
+    return message
+  })
+  expect(reply.to).toEqual([{ kind: 'virtual', virtualId: original.creatorId }])
+  expect(reply.cc ?? []).toEqual([])
+  expect(reply.bcc ?? []).toEqual([])
+  expect(reply.threadId).toBe(original.envelopes.find((message: any) => message.bcc[0].normalId === 'n_mohamed').threadId)
+  // Reload closes the first person's open sheet and reads the second person's
+  // own BCC envelope. The first candidate's private reply must not appear.
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.locator('.classic-mail-open').filter({ hasText: 'QA private vacancy' }).click()
+  await expect(page.locator('.classic-mail-thread-dialog')).not.toContainText('My private application details')
 })
 
 test('candidate matching applies opt-in, inclusive ages, nationality, residence, mother tongue and each language level', async ({ page }) => {

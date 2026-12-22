@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
 import { useResolveActor } from '@/components/identity'
-import { PresenceAvatar } from '@/components/AccountSwitcher'
+import { ActorPresenceAvatar } from '@/components/AccountSwitcher'
 import './classic-workspace.css'
 import { useMyInbox, useFeed } from '@/lib/userScope'
 import { PostCard } from '@/components/PostCard'
@@ -21,7 +21,6 @@ export function Home() {
   const person = useStore((s) => s.currentNormal())
   const can = useStore((s) => s.can)
   const addPost = useStore((s) => s.addPost)
-  const presenceOf = useStore((s) => s.presenceOf)
   const resolve = useResolveActor()
   const inbox = useMyInbox()
 
@@ -95,12 +94,12 @@ export function Home() {
           {me && (
             <span className={cx('avatar-ring mt-0.5 shrink-0', me.isVirtual && 'sq')}>
               <span className="block rounded-full bg-white p-[1.5px] dark:bg-white/10">
-                <PresenceAvatar
+                <ActorPresenceAvatar
                   name={me.displayName}
                   color={me.color}
                   size={40}
                   square={me.isVirtual}
-                  presence={active ? presenceOf(active) : 'active'}
+                  actor={active}
                   photo={me.photo}
                 />
               </span>
@@ -210,7 +209,7 @@ function FollowSearchSheet({ open, onClose }: { open: boolean; onClose: () => vo
             const on = following.has(n.id)
             return (
               <li key={n.id}>
-                <PresenceAvatar name={n.fullName} color={n.avatarColor} size={36} presence="active" photo={n.photo} />
+                <ActorPresenceAvatar name={n.fullName} color={n.avatarColor} size={36} actor={{ kind: 'normal', normalId: n.id }} photo={n.photo} />
                 <span className="min-w-0 flex-1">
                   <strong className="block truncate">{n.searchName || n.fullName}</strong>
                 </span>

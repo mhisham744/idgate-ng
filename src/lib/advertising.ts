@@ -69,7 +69,7 @@ function activeHosts(role: VirtualCharacter, context: RecruitmentContext): Norma
 }
 
 /** Validate group/node selections against the same Directory scope shown in the picker. */
-function allowedGroups(context: AdvertisingAudienceContext): Set<string> {
+export function allowedDirectoryGroups(context: AdvertisingAudienceContext): Set<string> {
   const active = context.active
   if (!active) return new Set()
   const key = actorKey(active), result = new Set<string>()
@@ -94,7 +94,7 @@ export function advertisingRecipients(input: AdvertisingInput, context: Advertis
   const active = context.active
   if (!active || !validAdvertisingCriteria(input.criteria) || !Array.isArray(input.to) || !Array.isArray(input.groupIds)) return []
   const directory = directoryActors(context, active), allowed = new Set(directory.map(actorKey))
-  const allowedGroupIds = allowedGroups(context)
+  const allowedGroupIds = allowedDirectoryGroups(context)
   if (input.groupIds.some(id => !allowedGroupIds.has(id)) || input.to.some(ref => !ref || !['normal', 'virtual'].includes(ref.kind) || !allowed.has(actorKey(ref)))) return []
   const selected = input.to.length || input.groupIds.length ? [
     ...input.to, ...input.groupIds.flatMap(id => id.startsWith('node:') ? context.nodeRecipients(id.slice(5)) : context.groupRecipients(id)),

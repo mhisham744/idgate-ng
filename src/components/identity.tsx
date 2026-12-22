@@ -2,6 +2,7 @@ import type { ActiveAccount, ActorRef, VirtualCharacter } from '@/types'
 import { useStore } from '@/store'
 import { personalAddress, virtualAddress } from '@/lib/identity'
 import { Avatar } from '@/ui/primitives'
+import { PresenceIndicator } from './PresenceIndicator'
 
 export interface Resolved {
   displayName: string
@@ -87,7 +88,10 @@ export function ActorLine({
   const r = resolve(actor)
   return (
     <div className="flex items-center gap-2.5 min-w-0">
-      <Avatar name={r.displayName} color={r.color} size={size} square={r.isVirtual} photo={r.photo} />
+      <span className="relative inline-flex shrink-0">
+        <Avatar name={r.displayName} color={r.color} size={size} square={r.isVirtual} photo={r.photo} />
+        <PresenceIndicator actor={actor} className="absolute -bottom-0.5 -end-0.5 ring-2 ring-white" />
+      </span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold text-slate-800 leading-tight">{r.displayName}</div>
         {showAddress && r.address && (

@@ -1,3 +1,8 @@
+import { readPersonPresence, readActorPresence } from '@/lib/presence'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { createAnnouncementActions, type AnnouncementActions } from '@/store/announcement'
+import { createCommunicationAreaCode } from '@/lib/internalCodes'
+import { applyAccountExpiry } from '@/lib/accountExpiry'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type {
@@ -128,7 +133,7 @@ export interface NewNormalInput {
   verification: import('@/types').VerificationInfo
 }
 
-interface State extends AppData, IdGatePassActions, AdvertisingActions {
+interface State extends AppData, IdGatePassActions, AdvertisingActions, AnnouncementActions {
   idgatePasses: IdGatePass[]
   /** Local-only revision paired with this persisted snapshot; never shared. */
   _localSyncBaseRev?: number
@@ -579,7 +584,7 @@ export function normalizeData<T extends Record<string, any>>(data: T): T {
       recipients: note.recipients?.map((recipient) => isNotResponded(recipient) ? { ...recipient, notResponded: true } : recipient),
     }))
   }
-  return data
+  return CONCEPT_17_ENABLED ? applyAccountExpiry(data).world : data
 }
 
 export const useStore = create<State>()(
@@ -589,6 +594,7 @@ export const useStore = create<State>()(
       idgatePasses: [],
       ...createIdGatePassActions(set, get),
       ...createAdvertisingActions(set, get),
+      ...createAnnouncementActions(set, get),
       delegationShares: [],
       normalId: null,
       active: null,
@@ -602,7 +608,7 @@ export const useStore = create<State>()(
       currentNormal: () => get().normals.find((n) => n.id === get().normalId),
       virtualsFor: (normalId) =>
         get().virtuals.filter(
-          (v) => v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active'),
+          (v) => v.links ? v.links.some(l => l.normalId === normalId && l.status === 'active') : v.linkedNormalId === normalId,
         ),
       myActorKeys: () => {
         const { normalId } = get()
@@ -612,6 +618,7 @@ export const useStore = create<State>()(
         return [`n:${normalId}`, ...get().virtualsFor(normalId).filter((v) => v.status !== 'blocked').map((v) => `v:${v.id}`)]
       },
       myPresence: () => {
+        if (CONCEPT_17_ENABLED) return readPersonPresence(get().normalId)
         const { normalId, presenceByNormal } = get()
         return (normalId && presenceByNormal[normalId]) || 'active'
       },
@@ -629,6 +636,7 @@ export const useStore = create<State>()(
         return Array.isArray(selected) ? selected : DEFAULT_QUICK_ACCESS_IDS
       },
       presenceOf: (ref) => {
+        if (CONCEPT_17_ENABLED) return readActorPresence(ref, get())
         const me = get().normalId
         const normalId =
           ref.kind === 'normal'
@@ -641,7 +649,7 @@ export const useStore = create<State>()(
       isHostOf: (virtualId, normalId) => {
         const v = get().virtuals.find((x) => x.id === virtualId)
         if (!v) return false
-        return v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active')
+        return v.links ? v.links.some(l => l.normalId === normalId && l.status === 'active') : v.linkedNormalId === normalId
       },
       stamp: (ref) => {
         if (ref.kind !== 'virtual') return { kind: 'normal', normalId: ref.normalId }
@@ -1644,6 +1652,19 @@ export const useStore = create<State>()(
       },
       sweepDeadlines: () => {
         const now = Date.now()
+        if (CONCEPT_17_ENABLED) {
+          const state = get(), result = applyAccountExpiry(state, now)
+          if (result.changed) {
+            const next = result.world
+            const active = next.active?.kind === 'virtual' && next.normalId && !next.virtuals.some(role => role.id === (next.active as Extract<ActorRef, { kind: 'virtual' }>).virtualId && role.status === 'active' && (role.links ? role.links.some(link => link.normalId === next.normalId && link.status === 'active') : role.linkedNormalId === next.normalId))
+              ? { kind: 'normal' as const, normalId: next.normalId } : next.active
+            set({ virtuals: next.virtuals, messages: next.messages, linkRequests: next.linkRequests, delegationShares: next.delegationShares, active })
+          }
+          const current = get()
+          if (current.active?.kind === 'virtual' && current.normalId && !current.isHostOf(current.active.virtualId, current.normalId)) {
+            set({ active: { kind: 'normal', normalId: current.normalId } })
+          }
+        }
         set((s) => {
           let changed = false
           const notifications = s.notifications.map((n) => {
@@ -1775,8 +1796,6 @@ export const useStore = create<State>()(
           messageAddress: current.messageAddress || vacancyMessageAddress(get(), current.postedByVirtualId),
           directoryAlerts: validDirectoryAlerts(get(), current.postedByVirtualId, current.directoryAlerts),
         }
-        // Commit first: another publish attempt cannot duplicate candidate alerts.
-        set(s => ({ vacancies: s.vacancies.map(v => v.id === id ? published : v) }))
         const recipients = new Map<string, ActorRef>()
         if (published.notificationAlert) {
           get().matchVacancyCandidates(published).forEach(normalId => recipients.set('n:' + normalId, { kind: 'normal', normalId }))
@@ -1784,12 +1803,21 @@ export const useStore = create<State>()(
         for (const ref of published.directoryAlerts ?? []) {
           if (vacancyAlertsEnabled(get(), ref)) recipients.set(actorKey(ref), ref)
         }
-        const from: ActorRef = { kind: 'virtual', virtualId: published.postedByVirtualId }
+        const from = get().stamp({ kind: 'virtual', virtualId: published.postedByVirtualId })
         recipients.delete(actorKey(from))
         const body = vacancyAlertBody(published, get().entity(published.entityId)?.commercialName ?? '', useI18n.getState().lang)
-        for (const recipient of recipients.values()) get().sendMessage({
-          to: [recipient], as: from, subject: L2('Vacancy — ', 'وظيفة — ') + published.title, body,
-        })
+        const state = get(), createdAt = new Date().toISOString()
+        // Publish and each private alert together; failed storage leaves the draft retryable.
+        const alerts: Message[] = [...recipients.values()].map(recipient => ({
+          id: uid('m'), threadId: uid('t'), from,
+          ...(CONCEPT_17_ENABLED ? { to: [], bcc: [recipient] } : { to: [recipient] }),
+          subject: L2('Vacancy — ', 'وظيفة — ') + published.title, body, createdAt, readBy: [actorKey(from)], savedBy: [],
+        }))
+        try { set({ vacancies: state.vacancies.map(v => v.id === id ? published : v), messages: [...alerts, ...state.messages] }) }
+        catch {
+          try { set({ vacancies: state.vacancies, messages: state.messages }) } catch {}
+          return false
+        }
         return true
       },
       matchVacancyCandidates: (v) => get().normals.filter(n => candidateMatchesVacancy(n, v)).map(n => n.id),
@@ -2029,11 +2057,11 @@ export const useStore = create<State>()(
         )
         if (!trimmed || exists) return ''
         const id = uid('ca')
-        set((s) => ({ communicationAreas: [...s.communicationAreas, { id, name: trimmed, createdByNormalId: owner }] }))
+        set((s) => ({ communicationAreas: [...s.communicationAreas, { id, name: trimmed, createdByNormalId: owner, ...(CONCEPT_17_ENABLED ? { internalCode: createCommunicationAreaCode(s.communicationAreas) } : {}) }] }))
         return id
       },
       removeCommunicationArea: (id) =>
-        set((s) => ({ communicationAreas: s.communicationAreas.filter((a) => a.id !== id) })),
+        !CONCEPT_17_ENABLED && set((s) => ({ communicationAreas: s.communicationAreas.filter((a) => a.id !== id) })),
 
       // ── master data ─────────────────────────────────────────────────────────────
       registerEntity: (e) => {
@@ -2045,6 +2073,10 @@ export const useStore = create<State>()(
         return id
       },
       updateEntity: (id, patch) => {
+        if (CONCEPT_17_ENABLED) {
+          const { entityCode, communicationCode, communicationAreaId, ...editable } = patch
+          patch = get().entity(id)?.status === 'draft' ? { ...editable, ...(Object.prototype.hasOwnProperty.call(patch, 'communicationAreaId') ? { communicationAreaId } : {}) } : editable
+        }
         if (Object.prototype.hasOwnProperty.call(patch, 'marketingServices') &&
           (!CONCEPT_16_ENABLED || typeof patch.marketingServices !== 'boolean' || !canManageEntity(get(), id, 'admin.marketingServices.edit'))) return
         set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, ...patch } : e)) }))

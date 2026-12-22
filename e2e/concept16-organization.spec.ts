@@ -107,8 +107,10 @@ test('virtual entity class creates, displays and edits with reload persistence a
 test('marketing follows Delegations and authorized edits persist after reload', async ({ page }) => {
   await manageOrganization(page)
   const tabs = page.locator('.classic-entity-tabs button')
-  await expect(tabs.last()).toHaveText('Marketing Services')
-  expect((await tabs.allTextContents()).at(-2)).toContain('Delegations')
+  const labels = await tabs.allTextContents()
+  const marketingIndex = labels.findIndex(label => label === 'Marketing Services')
+  expect(labels[marketingIndex - 1]).toContain('Delegations')
+  expect(labels[marketingIndex + 1]).toBe('Organization identity')
   await page.getByRole('button', { name: 'Marketing Services', exact: true }).click()
   const marketing = page.getByRole('switch', { name: 'Marketing Services', exact: true })
   await expect(marketing).toHaveAttribute('aria-checked', 'false')

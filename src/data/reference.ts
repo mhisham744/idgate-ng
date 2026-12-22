@@ -1,3 +1,4 @@
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import type {
   Country,
   CredentialStatus,
@@ -357,7 +358,7 @@ export const TRANSACTIONS: TxDef[] = [
   { key: 'settings.unifiedInbox', area: 'settings', label: { en: 'Unified inbox Function', ar: 'البريد الموحد' }, personalCanCreate: true },
   { key: 'tool.contactRequest', area: 'settings', label: { en: 'Create Contact Request', ar: 'إنشاء طلب تواصل' }, personalCanCreate: true },
   { key: 'tool.delegationDisplay', area: 'settings', label: { en: 'Delegation Share', ar: 'مشاركة التفويض' }, personalCanCreate: false },
-  { key: 'tool.tawkeel', area: 'settings', label: { en: 'Digital Tawkeel', ar: 'التوكيل الرقمي' }, personalCanCreate: true },
+  { key: 'tool.tawkeel', area: 'settings', label: { en: CONCEPT_17_ENABLED ? 'Mandate' : 'Digital Tawkeel', ar: CONCEPT_17_ENABLED ? 'التوكيل' : 'التوكيل الرقمي' }, personalCanCreate: true },
   // Notification tools — personal accounts may create as well as receive.
   { key: 'note.task', area: 'notification', label: NOTE_KIND_LABELS.task, personalCanCreate: true, note: { en: 'To-Do list / duties. Awaits accept/reject/clarify/complete/close.', ar: 'قائمة مهام. تحتاج قبول/رفض/توضيح/إنهاء/إغلاق.' } },
   { key: 'note.calendar', area: 'notification', label: NOTE_KIND_LABELS.calendar, personalCanCreate: true, note: { en: 'Appointment booking (e.g. a doctor scheduling patients).', ar: 'حجز موعد.' } },
@@ -373,6 +374,7 @@ export const TRANSACTIONS: TxDef[] = [
   { key: 'tool.valuation', area: 'tools', label: NOTE_KIND_LABELS.valuation, personalCanCreate: true, note: { en: 'Rate a subject, event or performance — the recipient picks a rating and closes.', ar: 'قيّم موضوعًا أو حدثًا أو أداءً — يختار المستلم تقييمًا ثم يغلق.' } },
   { key: 'tool.voting', area: 'tools', label: NOTE_KIND_LABELS.voting, personalCanCreate: true, note: { en: 'Agree/disagree ballot over one or more subjects.', ar: 'تصويت بالموافقة/الرفض على موضوع أو أكثر.' } },
   { key: 'tool.election', area: 'tools', label: NOTE_KIND_LABELS.election, personalCanCreate: true, note: { en: 'Agree/disagree ballot over one or more persons or organizations.', ar: 'تصويت بالموافقة/الرفض على أشخاص أو منظمات.' } },
+  ...(CONCEPT_17_ENABLED ? [{ key: 'tool.announcement' as const, area: 'tools' as const, label: { en: 'Announcement', ar: 'إعلان رسمي' }, personalCanCreate: false }] : []),
   // Credentials & trust (Strategy edition) — interactive:
   { key: 'tool.wallet', area: 'tools', label: { en: 'Credential Wallet', ar: 'محفظة الشهادات' }, personalCanCreate: true, note: { en: 'Hold verifiable credentials issued to you; present them by QR.', ar: 'احتفظ بالشهادات الموثّقة الصادرة لك واعرضها عبر رمز QR.' } },
   { key: 'tool.verifyCredential', area: 'tools', label: { en: 'Verify with IDGate', ar: 'تحقّق عبر IDGate' }, personalCanCreate: true, note: { en: 'Scan/paste a credential token and cryptographically verify it.', ar: 'امسح أو الصق رمز الشهادة وتحقّق منه تشفيريًا.' } },

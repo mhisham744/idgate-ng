@@ -92,6 +92,7 @@ export function startSync(): () => void {
     applying = true
     try {
       useStore.setState(keepLocalBinaries(normalizeData(readBackup(data))))
+      useStore.getState().sweepDeadlines()
       const state = useStore.getState()
       if (state.onboarded && !state.active && state.normals.length) state.signIn(state.normals[0].id)
     } catch (error) { throw new StoragePersistenceError('The shared copy could not be saved on this device.', error) }
@@ -162,8 +163,15 @@ export function startSync(): () => void {
         const result = await write.json()
         if (stopped) return
         if (!Number.isSafeInteger(result.rev)) throw new Error('invalid-revision')
-        // Preserve edits made while the request was in flight for the next write.
-        await saveBaseline(result.rev, outgoing)
+        // The server can expire authority while saving. Pair its revision with
+        // the exact committed world, preserving edits made during the request.
+        const committed = result.data === undefined ? outgoing : readBackup(result.data)
+        if (result.data !== undefined) {
+          const merged = mergeWorld(outgoing, sharedSnapshot(), committed)
+          if (merged.conflicts.length) { phase('conflict'); return }
+          apply(merged.data)
+        }
+        await saveBaseline(result.rev, committed)
       }
       if (stopped) return
       failures = 0; nextAttemptAt = 0
@@ -204,14 +212,15 @@ export function startSync(): () => void {
       if (stopped) return false
       if (response.status === 409) { phase('conflict'); return false }
       if (!response.ok) throw new Error('restore-unavailable')
-      const { rev } = await response.json()
+      const result = await response.json(), { rev } = result
       if (stopped) return false
       if (!Number.isSafeInteger(rev)) throw new Error('invalid-revision')
-      const merged = mergeWorld(beforeRestore, sharedSnapshot(), data)
-      apply(merged.data); await saveBaseline(rev, data)
+      const committed = result.data === undefined ? data : readBackup(result.data)
+      const merged = mergeWorld(beforeRestore, sharedSnapshot(), committed)
+      apply(merged.data); await saveBaseline(rev, committed)
       if (stopped) return false
       initialized = true; failures = 0; lastActivity = Date.now()
-      phase(merged.conflicts.length ? 'conflict' : sameSyncedWorld(sharedSnapshot(), data) ? 'synced' : 'pending')
+      phase(merged.conflicts.length ? 'conflict' : sameSyncedWorld(sharedSnapshot(), committed) ? 'synced' : 'pending')
       schedule(useSyncStatus.getState().phase === 'pending' ? 800 : POLL_MS)
       return true
     } catch (error) { phase(error instanceof StoragePersistenceError ? 'storage-error' : 'offline'); return false } finally { busy = false }

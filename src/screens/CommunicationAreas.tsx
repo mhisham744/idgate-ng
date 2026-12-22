@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, Network, Plus, Building2 } from 'lucide-react'
 import { useStore } from '@/store'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { communicationAreaCode } from '@/lib/internalCodes'
 import { useLang } from '@/i18n'
 import { Button, Card, Field, Input, EmptyState } from '@/ui/primitives'
 
@@ -58,8 +60,8 @@ export function CommunicationAreas() {
       </div>
 
       <Card className="p-4">
-        <div className="flex items-end gap-2">
-          <Field label={L('New area name', 'اسم المنطقة الجديدة')}>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={CONCEPT_17_ENABLED ? L('Area description', 'وصف المنطقة') : L('New area name', 'اسم المنطقة الجديدة')}>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={L('e.g. Global Group', 'مثال: المجموعة العالمية')} />
           </Field>
           <Button
@@ -91,8 +93,9 @@ export function CommunicationAreas() {
               <Card key={a.id} className="p-4">
                 <div className="flex items-center gap-2">
                   <Network size={16} className="text-gate-600" />
-                  <span className="text-sm font-bold text-slate-800">{a.name}</span>
+                  <span className="min-w-0 break-words text-sm font-bold text-slate-800">{a.name}</span>
                 </div>
+                {CONCEPT_17_ENABLED && <dl className="mt-2 space-y-1 text-xs"><dt className="text-slate-500">{L('Internal code', 'الكود الداخلي')}</dt><dd dir="ltr" className="break-all font-mono font-semibold tracking-wider text-slate-700" data-testid="communication-area-code">{communicationAreaCode(a, areas)}</dd></dl>}
                 <div className="mt-1 text-xs text-slate-500">
                   {orgs.length} {L(orgs.length === 1 ? 'organization' : 'organizations', 'مؤسسة')}
                 </div>

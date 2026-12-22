@@ -213,7 +213,7 @@ test('a direct pass link reveals no QR or recipient details to another signed-in
 for (const ar of [false, true]) test('320px touch issuance, log and QR fit in ' + (ar ? 'Arabic dark' : 'English light'), async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 740 })
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
-  if (ar) await page.evaluate(async () => { const { useI18n } = await import('/src/i18n/index.ts'); const { useTheme } = await import('/src/theme.ts'); useI18n.getState().setLang('ar'); useTheme.getState().setTheme('dark') })
+  if (ar) await page.evaluate(async () => { const { useI18n } = await import(performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/i18n/index.ts')).at(-1) ?? '/src/i18n/index.ts'); const { useTheme } = await import('/src/theme.ts'); useI18n.getState().setLang('ar'); useTheme.getState().setTheme('dark') })
   const fits = async () => expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main, [role="dialog"], .idp-page, .idp-form, .idp-log, .idp-card')].filter(node => node.getClientRects().length).every(node => node.scrollWidth <= node.clientWidth + 2))).toBe(true)
   await fillPass(page, ar)
   await fits()

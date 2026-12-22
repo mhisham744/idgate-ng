@@ -63,6 +63,8 @@ export type StructureKind = 'corporate' | 'relation' | 'organization' | 'geograp
 export interface CommunicationArea {
   id: string
   name: string
+  /** Immutable generated identifier; older records have a deterministic read fallback. */
+  internalCode?: string
   /** The person who created this area (scopes who can see it). */
   createdByNormalId?: string
 }
@@ -153,6 +155,7 @@ export type TransactionKey =
   | 'tool.publishing'
   | 'tool.valuation'
   | 'tool.voting'
+  | 'tool.announcement'
   | 'tool.election'
   | 'tool.location'
   | 'tool.camera'
@@ -382,6 +385,8 @@ export interface VirtualLink {
   delegation?: VirtualDelegationGrant
   /** Delegations granted to this person on this entity, each with its own validity window. */
   delegations?: VirtualDelegationGrant[]
+  /** Expired grants retained for audit and reversible release recovery. Never active authority. */
+  expiredDelegations?: { grant: VirtualDelegationGrant; expiredAt: string }[]
 }
 
 export interface VirtualDelegationGrant {
@@ -545,7 +550,7 @@ export interface Post {
   author: ActorRef
   body: string
   /** Concept16: targeted campaign metadata; durable media is kept outside shared state. */
-  advertising?: import('./advertising').AdvertisingPost
+  advertising?: import('./advertising.js').AdvertisingPost
   /** Optional attached image (in-session dataUrl; stripped before persist like attachments). */
   image?: string
   /** Optional shared article (link-preview card). */
@@ -580,6 +585,7 @@ export interface AttachmentMeta {
 }
 
 export interface Message {
+  announcementType?: 'statement' | 'declaration'
   id: string
   from: ActorRef
   to: ActorRef[]

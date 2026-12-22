@@ -2,6 +2,7 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 import { Redis } from '@upstash/redis'
 import { initializeOnce, neonQueryFromEnv } from './database.js'
 import type { Query } from './database.js'
+import { applyAccountExpiry } from '../src/lib/accountExpiry.js'
 
 export type World = Record<string, unknown>
 export type Snapshot = { rev: number; data: World | null }
@@ -9,15 +10,48 @@ export interface SharedStateStore {
   revision(): Promise<number>
   snapshot(): Promise<Snapshot>
   /** Return the new revision, or null when another writer won. Null data is a reset tombstone. */
-  compareAndSwap(baseRev: number, data: World | null): Promise<number | null>
+  compareAndSwap(baseRev: number, data: World | null, committed?: (data: World | null) => void): Promise<number | null>
 }
 
 export const MAX_STATE_BYTES = 4 * 1024 * 1024
 export const STATE_ROW = 'classic-v7'
 export const REDIS_DATA_KEY = 'idgate:shared:v7'
 export const REDIS_REV_KEY = 'idgate:shared:rev'
+export const REDIS_EXPIRY_KEY = 'idgate:shared:expiry'
 const PREFIX = 'gzip:'
 const MAX_REV = Number.MAX_SAFE_INTEGER
+type ExpiryOptions = { now?: () => number; expiryEnabled?: boolean | (() => boolean) }
+type ExpiryMetadata = { rev: number; checked: boolean; nextExpiryAt: number | null }
+const expiryEnabled = (options: ExpiryOptions) => typeof options.expiryEnabled === 'function' ? options.expiryEnabled() :
+  options.expiryEnabled ?? (process.env.VITE_CONCEPT_17_ENABLED !== 'false' && process.env.IDGATE_CONCEPT_17_ENABLED !== 'false')
+const expiryClock = (options: ExpiryOptions) => (options.now ?? Date.now)()
+
+function prepareExpiry(data: World | null, options: ExpiryOptions) {
+  if (!expiryEnabled(options)) return { data, checked: false, nextExpiryAt: null }
+  const result = data ? applyAccountExpiry(data, expiryClock(options)) : null
+  return { data: result?.world ?? null, checked: true, nextExpiryAt: result?.nextExpiryAt ?? null }
+}
+
+/** Normal polling transfers metadata only; load the compressed world solely when due. */
+function withExpiry(store: SharedStateStore, metadata: () => Promise<ExpiryMetadata>,
+  markChecked: (rev: number, next: number | null) => Promise<boolean>, options: ExpiryOptions): SharedStateStore {
+  return { ...store, async revision() {
+    if (!expiryEnabled(options)) return store.revision()
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const meta = await metadata()
+      if (meta.rev === 0 || meta.checked && (meta.nextExpiryAt == null || meta.nextExpiryAt > expiryClock(options))) return meta.rev
+      const snapshot = await store.snapshot()
+      if (!snapshot.rev) return 0
+      const result = snapshot.data ? applyAccountExpiry(snapshot.data, expiryClock(options)) : null
+      if (result?.changed) {
+        const revision = await store.compareAndSwap(snapshot.rev, result.world)
+        if (revision != null) return revision
+      } else if (await markChecked(snapshot.rev, result?.nextExpiryAt ?? null)) return snapshot.rev
+    }
+    // Never claim an unchanged revision while a required transition remains pending.
+    throw new Error('Expiry transition conflicted')
+  } }
+}
 
 export function validRevision(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -44,7 +78,11 @@ export function sanitizeWorld(value: World): World {
 
 export function encodeWorld(data: World | null): string | null {
   if (data === null) return null
-  return PREFIX + gzipSync(Buffer.from(JSON.stringify(data)), { level: 6 }).toString('base64')
+  const json = JSON.stringify(data)
+  // Automatic notices/audit may grow a valid incoming world. Never commit a
+  // compressed payload larger than decodeWorld can safely read back.
+  if (Buffer.byteLength(json) > MAX_STATE_BYTES) throw new RangeError('Stored snapshot exceeds limit')
+  return PREFIX + gzipSync(Buffer.from(json), { level: 6 }).toString('base64')
 }
 
 export function decodeWorld(payload: string | null): World | null {
@@ -65,9 +103,12 @@ const STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS idgate_shared_state (
   updated_at timestamptz NOT NULL DEFAULT now()
 )`
 
-export function createNeonStateStore(query: Query): SharedStateStore {
-  const ready = initializeOnce(query, STATE_SCHEMA)
-  return {
+export function createNeonStateStore(query: Query, options: ExpiryOptions = {}): SharedStateStore {
+  const schema = initializeOnce(query, STATE_SCHEMA)
+  // Additive, nullable metadata preserves old deployments and existing payloads.
+  const expirySchema = initializeOnce(query, 'ALTER TABLE idgate_shared_state ADD COLUMN IF NOT EXISTS next_expiry_at bigint, ADD COLUMN IF NOT EXISTS expiry_revision bigint')
+  const ready = async () => { await schema(); await expirySchema() }
+  const store: SharedStateStore = {
     async revision() {
       await ready()
       const rows = await query('SELECT rev FROM idgate_shared_state WHERE id = $1', [STATE_ROW])
@@ -79,16 +120,28 @@ export function createNeonStateStore(query: Query): SharedStateStore {
       if (!rows.length) return { rev: 0, data: null }
       return { rev: revisionNumber(rows[0].rev), data: decodeWorld(rows[0].payload as string | null) }
     },
-    async compareAndSwap(baseRev, data) {
+    async compareAndSwap(baseRev, data, committed) {
       await ready()
-      const payload = encodeWorld(data)
+      const prepared = prepareExpiry(data, options)
+      const payload = encodeWorld(prepared.data)
       // A first writer may insert only at revision zero. Later writes cannot recreate a lost row.
       const rows = baseRev === 0
-        ? await query('INSERT INTO idgate_shared_state (id, rev, payload) VALUES ($1, 1, $2) ON CONFLICT (id) DO NOTHING RETURNING rev', [STATE_ROW, payload])
-        : await query('UPDATE idgate_shared_state SET rev = rev + 1, payload = $3, updated_at = now() WHERE id = $1 AND rev = $2 AND rev < $4 RETURNING rev', [STATE_ROW, baseRev, payload, MAX_REV])
+        ? await query('INSERT INTO idgate_shared_state (id, rev, payload, next_expiry_at, expiry_revision) VALUES ($1, 1, $2, $3, $4) ON CONFLICT (id) DO NOTHING RETURNING rev', [STATE_ROW, payload, prepared.nextExpiryAt, prepared.checked ? 1 : null])
+        : await query('UPDATE idgate_shared_state SET rev = rev + 1, payload = $3, updated_at = now(), next_expiry_at = $5, expiry_revision = $6 WHERE id = $1 AND rev = $2 AND rev < $4 RETURNING rev', [STATE_ROW, baseRev, payload, MAX_REV, prepared.nextExpiryAt, prepared.checked ? baseRev + 1 : null])
+      if (rows.length) committed?.(prepared.data)
       return rows.length ? revisionNumber(rows[0].rev) : null
     },
   }
+  return withExpiry(store, async () => {
+    await ready()
+    const rows = await query('SELECT rev, next_expiry_at, expiry_revision FROM idgate_shared_state WHERE id = $1', [STATE_ROW])
+    const rev = revisionNumber(rows[0]?.rev)
+    return { rev, checked: rows[0]?.expiry_revision != null && Number(rows[0].expiry_revision) === rev,
+      nextExpiryAt: rows[0]?.next_expiry_at == null ? null : Number(rows[0].next_expiry_at) }
+  }, async (rev, next) => {
+    const rows = await query('UPDATE idgate_shared_state SET next_expiry_at = $3, expiry_revision = rev WHERE id = $1 AND rev = $2 RETURNING rev', [STATE_ROW, rev, next])
+    return rows.length > 0
+  }, options)
 }
 
 type RedisAccess = Pick<Redis, 'get' | 'mget' | 'eval'>
@@ -104,10 +157,22 @@ local record = cjson.decode(ARGV[2])
 record.rev = next
 redis.call('SET', KEYS[1], cjson.encode(record))
 redis.call('SET', KEYS[2], tostring(next))
+local meta = cjson.decode(ARGV[4])
+meta.rev = next
+redis.call('SET', KEYS[3], cjson.encode(meta))
 return next`
 
-export function createRedisStateStore(redis: RedisAccess): SharedStateStore {
-  return {
+const REDIS_EXPIRY_META_CAS = `local counter = tonumber(redis.call('GET', KEYS[2]) or '0')
+local raw = redis.call('GET', KEYS[1])
+local stored = raw and cjson.decode(raw) or nil
+local current = math.max(counter, stored and tonumber(stored.rev) or 0)
+if current ~= tonumber(ARGV[1]) then return 0 end
+redis.call('SET', KEYS[3], ARGV[2])
+redis.call('SET', KEYS[2], tostring(current))
+return 1`
+
+export function createRedisStateStore(redis: RedisAccess, options: ExpiryOptions = {}): SharedStateStore {
+  const store: SharedStateStore = {
     async revision() {
       const counter = await redis.get<number>(REDIS_REV_KEY)
       if (counter != null) return revisionNumber(counter)
@@ -126,11 +191,20 @@ export function createRedisStateStore(redis: RedisAccess): SharedStateStore {
         : stored.data ? sanitizeWorld(stored.data) : null
       return { rev, data }
     },
-    async compareAndSwap(baseRev, data) {
-      const result = await redis.eval<[number, string, number], number>(REDIS_CAS, [REDIS_DATA_KEY, REDIS_REV_KEY], [baseRev, JSON.stringify({ payload: encodeWorld(data) }), MAX_REV])
+    async compareAndSwap(baseRev, data, committed) {
+      const prepared = prepareExpiry(data, options)
+      const result = await redis.eval<[number, string, number, string], number>(REDIS_CAS, [REDIS_DATA_KEY, REDIS_REV_KEY, REDIS_EXPIRY_KEY],
+        [baseRev, JSON.stringify({ payload: encodeWorld(prepared.data) }), MAX_REV, JSON.stringify({ checked: prepared.checked, nextExpiryAt: prepared.nextExpiryAt })])
+      if (result !== -1) committed?.(prepared.data)
       return result === -1 ? null : revisionNumber(result)
     },
   }
+  return withExpiry(store, async () => {
+    const [counter, meta] = await redis.mget<[number | null, ExpiryMetadata | null]>(REDIS_REV_KEY, REDIS_EXPIRY_KEY)
+    const rev = counter == null ? await store.revision() : revisionNumber(counter)
+    return { rev, checked: meta?.rev === rev && meta.checked === true, nextExpiryAt: meta?.nextExpiryAt ?? null }
+  }, async (rev, nextExpiryAt) => (await redis.eval<[number, string], number>(REDIS_EXPIRY_META_CAS, [REDIS_DATA_KEY, REDIS_REV_KEY, REDIS_EXPIRY_KEY],
+    [rev, JSON.stringify({ rev, checked: true, nextExpiryAt })])) === 1, options)
 }
 
 let selectedKey = ''

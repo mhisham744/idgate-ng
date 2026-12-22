@@ -61,7 +61,7 @@ test('Delegation Share is query-only, produces a complete separate log, and open
   await page.reload({ waitUntil: 'domcontentloaded' })
   await expect(page.getByTestId('delegation-share-row')).toHaveCount(1)
   await page.evaluate(() => { location.hash = '#/settings/tawkeel' })
-  await expect(page.getByText('No tawkeels yet', { exact: true })).toBeVisible()
+  await expect(page.getByText('No mandates yet', { exact: true })).toBeVisible()
 })
 
 test('changes, removed grants and unlinking notify prior recipients exactly once with no-reply messages', async ({ page }) => {
@@ -142,8 +142,8 @@ test('historical shares migrate once while ordinary signed grants remain usable 
 
 test('Digital Tawkeel grants, shares complete original details and revokes independently of the Delegation Share log', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#/settings/tawkeel' })
-  await page.getByRole('button', { name: 'Grant tawkeel', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Grant tawkeel', exact: true })
+  await page.getByRole('button', { name: 'Grant mandate', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Grant mandate', exact: true })
   const options = await dialog.locator('select option').allTextContents()
   expect(options).toContain('Authorize project purchases'); expect(options.some(text => text.includes('max'))).toBe(false)
   await dialog.getByRole('combobox', { name: /^Grantee/ }).fill('Sara.Adel@IDGate')
@@ -270,7 +270,7 @@ test('320px touch, Arabic and dark mode fit share forms, full log details and Ta
   await expect(page.getByRole('dialog')).toBeVisible(); await fits()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.evaluate(async () => {
-    const { useI18n } = await import('/src/i18n/index.ts'); const { useTheme } = await import('/src/theme.ts')
+    const { useI18n } = await import(performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/i18n/index.ts')).at(-1) ?? '/src/i18n/index.ts'); const { useTheme } = await import('/src/theme.ts')
     useI18n.getState().setLang('ar'); useTheme.getState().setTheme('dark')
   })
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl'); await expect(page.locator('html')).toHaveClass(/dark/)

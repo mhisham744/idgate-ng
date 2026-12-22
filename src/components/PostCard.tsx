@@ -6,7 +6,7 @@ import { useLang } from '@/i18n'
 import { actorKey, relativeTime } from '@/lib/identity'
 import { validAdvertisingMedia } from '@/lib/advertising'
 import { useResolveActor } from '@/components/identity'
-import { PresenceAvatar } from '@/components/AccountSwitcher'
+import { ActorPresenceAvatar } from '@/components/AccountSwitcher'
 import { LinkCard } from '@/components/LinkCard'
 import { MessageComposer } from '@/components/MessageComposer'
 import type { ActorRef, Post, PostComment, ReactionKind } from '@/types'
@@ -73,7 +73,6 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
   const sharePost = useStore((s) => s.sharePost)
   const commentPost = useStore((s) => s.commentPost)
   const reactComment = useStore((s) => s.reactComment)
-  const presenceOf = useStore((s) => s.presenceOf)
   const identity = useIdentityLine()
   const { r: ra, line: authorLine } = identity(post.author)
 
@@ -119,7 +118,7 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
     return (
       <div key={c.id} className={cx('cw-comment', depth > 0 && 'cw-comment-reply')}>
         <div className="flex items-start gap-2.5">
-          <PresenceAvatar name={rc.displayName} color={rc.color} size={depth ? 24 : 28} square={rc.isVirtual} presence={presenceOf(c.author)} photo={rc.photo} />
+          <ActorPresenceAvatar name={rc.displayName} color={rc.color} size={depth ? 24 : 28} square={rc.isVirtual} actor={c.author} photo={rc.photo} />
           <div className="min-w-0 flex-1">
             <div className="cw-comment-bubble">
               <div className="cw-comment-author"><bdi>{line}</bdi></div>
@@ -148,7 +147,7 @@ export function PostCard({ post, index = 0 }: { post: Post; index?: number }) {
         <div className="flex items-center gap-3 min-w-0">
           <span className={cx('avatar-ring shrink-0', ra.isVirtual && 'sq')}>
             <span className="block rounded-full bg-white p-[1.5px] dark:bg-white/10">
-              <PresenceAvatar name={ra.displayName} color={ra.color} size={44} square={ra.isVirtual} presence={presenceOf(post.author)} photo={ra.photo} />
+              <ActorPresenceAvatar name={ra.displayName} color={ra.color} size={44} square={ra.isVirtual} actor={post.author} photo={ra.photo} />
             </span>
           </span>
           <div className="min-w-0">
@@ -328,7 +327,7 @@ function EmbeddedPost({ source }: { source: NonNullable<Post['sharedFrom']> }) {
   return (
     <div className="cw-embedded-post">
       <div className="flex items-center gap-2 min-w-0">
-        <PresenceAvatar name={r.displayName} color={r.color} size={26} square={r.isVirtual} presence="active" photo={r.photo} />
+        <ActorPresenceAvatar name={r.displayName} color={r.color} size={26} square={r.isVirtual} actor={source.author} photo={r.photo} />
         <div className="min-w-0">
           <div className={cx('truncate text-[12px] font-semibold', r.isVirtual ? 'font-address text-gate-800' : 'text-slate-800')}><bdi>{line}</bdi></div>
           <div className="text-[10px] text-slate-500">{relativeTime(source.createdAt, lang)}</div>

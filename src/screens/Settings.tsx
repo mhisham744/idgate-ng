@@ -1,7 +1,9 @@
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { usePersonPresence } from '@/lib/presence'
 import { IDGateCodeCard } from '@/screens/IDGateCode'
 import { useLang, useI18n, UI_LANGS } from '@/i18n'
 import type { UiLang } from '@/i18n'
@@ -14,6 +16,7 @@ import { useMyInbox } from '@/lib/userScope'
 import { Badge, Button, Card, Chip, Field, Input, Row, Select, SectionHeader, Sheet, Modal, Toggle } from '@/ui/primitives'
 import type { ActorRef } from '@/types'
 import {
+  MessageCircle,
   User,
   Building2,
   Users,
@@ -60,7 +63,9 @@ export function Settings() {
   const logout = useStore((s) => s.logout)
   const reset = useStore((s) => s.reset)
   const active = useStore((s) => s.active)
-  const presence = useStore((s) => s.myPresence())
+  const automaticPresence = usePersonPresence(CONCEPT_17_ENABLED ? normalId : null)
+  const legacyPresence = useStore((s) => s.myPresence())
+  const presence = CONCEPT_17_ENABLED ? automaticPresence : legacyPresence
   const normals = useStore((s) => s.normals)
   const virtuals = useStore((s) => s.virtuals)
   const sendContactRequest = useStore((s) => s.sendContactRequest)
@@ -226,10 +231,11 @@ export function Settings() {
         />
         <Row
           leading={<WalletCards size={20} className="text-gate-600" />}
-          title={L('Identity Wallet', 'محفظة الهوية')}
+          title={CONCEPT_17_ENABLED ? t('wallet') : L('Identity Wallet', 'محفظة الهوية')}
           trailing={Chevron}
           onClick={() => nav('/settings/wallet')}
         />
+        {CONCEPT_17_ENABLED && <Row leading={<ShieldCheck size={20} className="text-gate-600" />} title={t('verifyWithIdgate')} trailing={Chevron} onClick={() => nav('/settings/verify')} />}
         <Row
           leading={<Bookmark size={20} className="text-gate-600" />}
           title={t('postStore')}
@@ -282,6 +288,7 @@ export function Settings() {
                 'On: Home posts, Messages and Notifications are combined across your personal account and the virtual accounts you hold. Off: each account (personal or virtual) sees only its own.',
                 'عند التفعيل: تُجمع منشورات الرئيسية والرسائل والإشعارات عبر حسابك الشخصي والحسابات الافتراضية التي تشغلها. عند الإيقاف: يرى كل حساب (شخصي أو افتراضي) ما يخصه فقط.',
               )}
+              {CONCEPT_17_ENABLED && L(' The top bar always covers all your accounts.', ' يعرض الشريط العلوي دائمًا جميع حساباتك.')}
             </p>
           </div>
           <div className="border-t border-slate-100 pt-3">
@@ -301,6 +308,11 @@ export function Settings() {
           </div>
         </Card>
         </div>
+
+        {CONCEPT_17_ENABLED && <section aria-label={L('Connected services', 'الخدمات المتصلة')}>
+          <div className="cw-section-heading"><h2>{L('Connected services', 'الخدمات المتصلة')}</h2></div>
+          <Card className="overflow-hidden"><Row leading={<MessageCircle size={20} className="text-gate-600" />} title={L('WhatsApp test', 'اختبار واتساب')} subtitle={L('Exchange messages with your test agent.', 'تبادل الرسائل مع وكيلك التجريبي.')} trailing={Chevron} onClick={() => nav('/settings/whatsapp')} /></Card>
+        </section>}
 
         {/* Information, News & Reports */}
         <div>

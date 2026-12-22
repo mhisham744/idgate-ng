@@ -1,3 +1,4 @@
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { FR, DE } from './extra'
@@ -406,11 +407,11 @@ export const STRINGS: Dict = {
   paymentDoneCred: { en: 'A payment receipt was added to your wallet.', ar: 'تمت إضافة إيصال الدفع إلى محفظتك.' },
 
   // ── Tawkeel ──────────────────────────────────────────────────────────────────────
-  tawkeel: { en: 'Digital Tawkeel', ar: 'التوكيل الرقمي' },
+  tawkeel: { en: CONCEPT_17_ENABLED ? 'Mandate' : 'Digital Tawkeel', ar: CONCEPT_17_ENABLED ? 'التوكيل' : 'التوكيل الرقمي' },
   tawkeelDesc: { en: 'Grant, revoke and audit powers of attorney between verified identities.', ar: 'منح وإلغاء وتدقيق التوكيلات بين الهويات الموثّقة.' },
   grantedByMe: { en: 'Granted by me', ar: 'منحتها' },
   grantedToMe: { en: 'Granted to me', ar: 'مُنحت لي' },
-  grantTawkeel: { en: 'Grant tawkeel', ar: 'منح توكيل' },
+  grantTawkeel: { en: CONCEPT_17_ENABLED ? 'Grant mandate' : 'Grant tawkeel', ar: 'منح توكيل' },
   grantee: { en: 'Grantee', ar: 'المُوكَّل إليه' },
   grantor: { en: 'Grantor', ar: 'المُوكِّل' },
   limit: { en: 'Limit', ar: 'الحد' },
@@ -418,7 +419,7 @@ export const STRINGS: Dict = {
   signGrant: { en: 'Sign & grant', ar: 'توقيع ومنح' },
   auditTrail: { en: 'Audit trail', ar: 'سجل التدقيق' },
   actingUnderTawkeel: { en: 'Acting under tawkeel', ar: 'يتصرف بموجب توكيل' },
-  noTawkeels: { en: 'No tawkeels yet', ar: 'لا توجد توكيلات بعد' },
+  noTawkeels: { en: CONCEPT_17_ENABLED ? 'No mandates yet' : 'No tawkeels yet', ar: 'لا توجد توكيلات بعد' },
   tawkeelGranted: { en: 'Granted', ar: 'مُنح' },
   tawkeelExercised: { en: 'Exercised', ar: 'مُورس' },
   tawkeelRevoked: { en: 'Revoked', ar: 'أُلغي' },

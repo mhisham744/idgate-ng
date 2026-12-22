@@ -15,6 +15,17 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.10.0 — Requirement 17
+
+- Automatic Active/Busy/Away/Closed presence appears in the top bar, Directory and recipient pickers. Multiple sessions use expiring, ordered Neon heartbeats outside shared-state snapshots.
+- The top bar aggregates all held accounts regardless of Unified Inbox. Its note links open the corresponding account's item without changing the saved inbox preference.
+- Communication areas gain immutable, unique 12-character mixed letter/digit codes. A read-only Organization identity tab shows descriptions and codes; Personal Master Data lists each host's full virtual address.
+- Vacancy alerts use individual BCC envelopes with private replies. Publication and alerts save atomically, with rollback on browser-storage failure.
+- Expired virtual links are unlinked and expired delegations removed, with deterministic no-reply messages and retained expiry history. Shared-state reads check small expiry metadata; unchanged polling still returns 304 without reading the workspace payload.
+- Authorized Com. Admin. accounts send Statement or Declaration Announcements to current Directory accounts, groups and nodes as private no-reply messages.
+- Settings now names Mandate and Credential Wallet, places Verify with IDGate after the wallet, and places Connected services after Preferences. Old links and saved shortcut IDs continue to work; shortcuts stay empty by default.
+- Requirement 17 has a separate rollback switch, a pre-release tag, the previous immutable deployment and private data backups. Studio remains unchanged.
+
 ## v1.9.0 — 2026-12-14
 Requirement 16: organization communication and targeted publishing, with a reversible release.
 

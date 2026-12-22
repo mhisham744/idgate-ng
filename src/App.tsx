@@ -1,3 +1,6 @@
+import { startPresenceClient } from '@/lib/presenceClient'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { Announcement } from '@/screens/Announcement'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useEffect } from 'react'
 import { useStore } from '@/store'
@@ -56,9 +59,12 @@ function Shell() {
         <Route path="/tools/vacancies/create" element={<Vacancies mode="create" />} />
         <Route path="/tools/vacancies/find" element={<FindVacancy />} />
         <Route path="/tools/talent" element={<TalentAcquisition />} />
-        <Route path="/tools/wallet" element={<Wallet />} />
-        <Route path="/tools/verify" element={<VerifyCredential />} />
-        <Route path="/tools/whatsapp" element={<WhatsAppTest />} />
+        {CONCEPT_17_ENABLED && <Route path="/tools/announcement" element={<Announcement />} />}
+        <Route path="/tools/wallet" element={CONCEPT_17_ENABLED ? <Navigate to="/settings/wallet" replace /> : <Wallet />} />
+        <Route path="/tools/verify" element={CONCEPT_17_ENABLED ? <Navigate to="/settings/verify" replace /> : <VerifyCredential />} />
+        <Route path="/settings/verify" element={<VerifyCredential />} />
+        <Route path="/tools/whatsapp" element={CONCEPT_17_ENABLED ? <Navigate to="/settings/whatsapp" replace /> : <WhatsAppTest />} />
+        <Route path="/settings/whatsapp" element={<WhatsAppTest />} />
         <Route path="/tools/groups" element={<GroupsScreen />} />
         <Route path="/settings/groups" element={<GroupsScreen />} />
         <Route path="/directory" element={<Directory />} />
@@ -108,6 +114,7 @@ export default function App() {
   // Keep the shared world in sync across devices (pull + poll + debounced push).
   // No-ops gracefully when /api is absent (static build) or offline.
   useEffect(() => startSync(), [])
+  useEffect(() => CONCEPT_17_ENABLED ? startPresenceClient(useStore) : undefined, [])
 
   // Reflect language on <html> for global dir + font.
   useEffect(() => {

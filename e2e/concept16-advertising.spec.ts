@@ -140,7 +140,7 @@ test('account switch while upload is pending cannot send from the new identity',
 
 test('Arabic dark composer at 320px has every field without horizontal scrolling', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 320, height: 740 })
-  await page.evaluate(async () => { const { useI18n } = await import('/src/i18n/index.ts'); useI18n.getState().setLang('ar'); document.documentElement.classList.add('dark') })
+  await page.evaluate(async () => { const { useI18n } = await import(performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/src/i18n/index.ts')).at(-1) ?? '/src/i18n/index.ts'); useI18n.getState().setLang('ar'); document.documentElement.classList.add('dark') })
   await page.locator('summary').filter({ hasText: 'التعليم والبيانات المهنية' }).click()
   await expect(page.getByLabel('الدكتوراه', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'الجنسية 1', exact: true }).click()

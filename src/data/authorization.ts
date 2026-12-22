@@ -1,3 +1,4 @@
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import type { PermissionSet, Profile, TransactionKey } from '@/types'
 import type { BL } from '@/data/reference'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
@@ -37,6 +38,7 @@ export const AUTHORIZATION_SECTIONS: AuthorizationSection[] = [
    leaf('tool.election.persons', 'Persons', 'أشخاص'), leaf('tool.election.groups', 'Groups', 'مجموعات'),
    leaf('tool.election.committees', 'Committees', 'لجان'), leaf('tool.election.list', 'List', 'قائمة'), leaf('tool.election.other', 'Other', 'أخرى'),
   ]),
+  ...(CONCEPT_17_ENABLED ? [leaf('tool.announcement', 'Announcement', 'إعلان رسمي')] : []),
   leaf('tool.idgatePass', 'IDGate Pass', 'تصريح IDGate'), leaf('tool.idgateNote', 'IDGate Note', 'ملاحظة IDGate'),
   leaf('tool.complaint', 'Complaint Note', 'إفادة شكوى'), leaf('tool.meeting', 'Meeting request', 'طلب اجتماع'), leaf('tool.conference', 'Conference call', 'مكالمة جماعية'),
   leaf('tool.createVacancy', 'Create vacancy', 'إنشاء وظيفة'), leaf('tool.displayVacancy', 'Find Vacancy', 'البحث عن وظيفة'), leaf('tool.talentAcquisition', 'Talent Acquisition', 'استقطاب المواهب'),
@@ -60,7 +62,7 @@ export const AUTHORIZATION_SECTIONS: AuthorizationSection[] = [
   leaf('admin.createLinkRequest', 'Create Link Request', 'إنشاء طلب ربط'), leaf('admin.acceptLinkRequest', 'Accept Link Request', 'قبول طلب ربط'),
   leaf('tool.contactRequest', 'Create Contact Request', 'إنشاء طلب تواصل'),
   group('groups', 'Create Group', 'إنشاء مجموعة', [leaf('admin.group.display', 'Display Group', 'عرض مجموعة'), leaf('admin.group.edit', 'Edit Group', 'تعديل مجموعة'), leaf('admin.group.delete', 'Delete Group', 'حذف مجموعة')], 'admin.createGroupVirtual'),
-  leaf('tool.delegationDisplay', 'Delegation Share', 'مشاركة التفويض'), leaf('tool.tawkeel', 'Digital Tawkeel', 'التوكيل الرقمي'),
+  leaf('tool.delegationDisplay', 'Delegation Share', 'مشاركة التفويض'), leaf('tool.tawkeel', CONCEPT_17_ENABLED ? 'Mandate' : 'Digital Tawkeel', CONCEPT_17_ENABLED ? 'التوكيل' : 'التوكيل الرقمي'),
   leaf('settings.news', 'Information, News & Report', 'المعلومات والأخبار والتقارير'), leaf('settings.unifiedInbox', 'Unified inbox Function', 'البريد الموحد'),
  ] },
  { id: 'administration', label: { en: 'Administration', ar: 'الإدارة' }, items: [

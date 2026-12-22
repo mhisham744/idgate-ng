@@ -1,3 +1,5 @@
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { usePersonPresence } from '@/lib/presence'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
@@ -27,7 +29,7 @@ const TABS = [
   { to: '/settings', en: 'Settings', ar: 'الإعدادات', icon: Settings, key: 'settings' },
 ] as const
 const MORE = [
-  { to: '/tools/wallet', en: 'Identity wallet', ar: 'محفظة الهوية', icon: WalletCards },
+  { to: CONCEPT_17_ENABLED ? '/settings/wallet' : '/tools/wallet', en: CONCEPT_17_ENABLED ? 'Credential Wallet' : 'Identity wallet', ar: CONCEPT_17_ENABLED ? 'محفظة الشهادات' : 'محفظة الهوية', icon: WalletCards },
   { to: '/settings/entities', en: 'Organizations', ar: 'الجهات', icon: Building2 },
   { to: '/directory', en: 'Directory', ar: 'الدليل', icon: UsersRound },
   { to: '/tools/vacancies/create', en: 'Create Vacancy', ar: 'إنشاء وظيفة', icon: BriefcaseBusiness },
@@ -36,22 +38,23 @@ const MORE = [
 ] as const
 const DESTINATIONS = [...TABS, ...MORE]
 const DETAIL_PAGES = [
+  ...(CONCEPT_17_ENABLED ? [{ to: '/tools/announcement', en: 'Announcement', ar: 'إعلان رسمي' }] : []),
   ...(CONCEPT_16_ENABLED ? [
     { to: '/tools/idgate-pass', en: 'IDGate Pass', ar: 'تصريح IDGate' },
     { to: '/tools/idgate-note', en: 'IDGate Note', ar: 'إفادة IDGate' },
     { to: '/tools/advertising', en: 'Advertising', ar: 'الإعلان' },
   ] : []),
-  { to: '/settings/wallet', en: 'Identity wallet', ar: 'محفظة الهوية' },
+  { to: '/settings/wallet', en: CONCEPT_17_ENABLED ? 'Credential Wallet' : 'Identity wallet', ar: CONCEPT_17_ENABLED ? 'محفظة الشهادات' : 'محفظة الهوية' },
   { to: CONCEPT_16_ENABLED ? '/settings/idgate' : '/tools/idgate', en: 'IDGate Code', ar: 'رمز IDGate' },
-  { to: '/tools/verify', en: 'Verify credential', ar: 'التحقق من البطاقة' },
-  { to: '/tools/whatsapp', en: 'WhatsApp', ar: 'واتساب' },
+  { to: CONCEPT_17_ENABLED ? '/settings/verify' : '/tools/verify', en: CONCEPT_17_ENABLED ? 'Verify with IDGate' : 'Verify credential', ar: 'التحقق من البطاقة' },
+  { to: CONCEPT_17_ENABLED ? '/settings/whatsapp' : '/tools/whatsapp', en: 'WhatsApp', ar: 'واتساب' },
   { to: '/tools/groups', en: 'Groups', ar: 'المجموعات' },
   { to: '/settings/groups', en: 'Groups', ar: 'المجموعات' },
   { to: '/settings/personal', en: 'Personal account', ar: 'الحساب الشخصي' },
   { to: '/settings/communication-areas', en: 'Communication areas', ar: 'مناطق التواصل' },
   { to: '/settings/link-position', en: 'Link request', ar: 'طلب ربط' },
   { to: '/settings/delegation-show', en: 'Delegation Share', ar: 'مشاركة التفويض' },
-  { to: '/settings/tawkeel', en: 'Power of attorney', ar: 'التوكيلات' },
+  { to: '/settings/tawkeel', en: CONCEPT_17_ENABLED ? 'Mandate' : 'Power of attorney', ar: 'التوكيلات' },
   { to: '/settings/entities/new', en: 'Create organization', ar: 'إنشاء جهة' },
   { to: '/settings/about', en: 'About IDGate', ar: 'عن IDGate' },
 ]
@@ -103,7 +106,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const active = useStore((s) => s.active)
   const me = useStore((s) => s.currentNormal())
   const authorityLevelOf = useStore((s) => s.authorityLevelOf)
-  const presence = useStore((s) => s.myPresence())
+  const legacyPresence = useStore((s) => s.myPresence())
+  const automaticPresence = usePersonPresence(me?.id)
+  const presence = CONCEPT_17_ENABLED ? automaticPresence : legacyPresence
   const resolve = useResolveActor()
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const normalId = useStore(s => s.normalId)
@@ -146,7 +151,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const selectedPath = location.pathname === '/directory' ? '/settings' : TABS.find(item => withinPath(item.to))?.to
   const activePath = (path: string) => path === selectedPath
   // Connection requests (incoming contact + role-link requests) live on Directory, where they are accepted.
-  const myInbox = useMyInbox()
+  const myInbox = useMyInbox(CONCEPT_17_ENABLED ? 'all' : undefined)
+  const topPendingNotes = CONCEPT_17_ENABLED ? notifications.filter(n => noteNeedsAttention(n, myInbox.keys)).length : pendingNotes
   const requests = myInbox.incomingContacts.length + myInbox.incomingLinks.length
   const count = (path: string) => path === '/messages' ? unreadMsgs : path === '/notifications' ? pendingNotes : path === '/directory' || path === '/settings' ? requests : 0
   useEffect(() => { main.current?.scrollTo({ top: 0 }); setMenuOpen(false) }, [location.pathname])
@@ -197,7 +203,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="classic-topbar-actions">
             {currentShortcut && canPinPage && <button type="button" className="classic-icon-button classic-pin-page" aria-pressed={pagePinned} aria-label={pagePinned ? L(`Remove ${currentShortcut.en} from quick access`, `إزالة ${currentShortcut.ar} من الوصول السريع`) : L(`Add ${currentShortcut.en} to quick access`, `إضافة ${currentShortcut.ar} إلى الوصول السريع`)} title={pagePinned ? L('Remove from quick access', 'إزالة من الوصول السريع') : L('Add to quick access', 'إضافة إلى الوصول السريع')} onClick={togglePageShortcut}><Pin size={17} fill={pagePinned ? 'currentColor' : 'none'} /></button>}
             <button type="button" className="classic-search-button" aria-label={L('Search workspace', 'بحث في مساحة العمل')} onClick={() => { setQuery(''); setSearchOpen(true) }}><Search size={17} /><span>{L('Find a page', 'ابحث عن صفحة')}</span><kbd>⌘ K</kbd></button>
-            <button type="button" className="classic-icon-button" aria-label={L('Open statements', 'فتح الإفادات')} onClick={() => navigate('/notifications')}><Bell size={19} />{pendingNotes > 0 && <span className="classic-unread-badge">{pendingNotes > 99 ? '99+' : pendingNotes}</span>}</button>
+            <button type="button" className="classic-icon-button" aria-label={L('Open statements', 'فتح الإفادات')} onClick={() => navigate(CONCEPT_17_ENABLED ? '/notifications?scope=all' : '/notifications')}><Bell size={19} />{topPendingNotes > 0 && <span className="classic-unread-badge">{topPendingNotes > 99 ? '99+' : topPendingNotes}</span>}</button>
           </div>
         </header>
         <div className="classic-activity"><StatusBar /></div>

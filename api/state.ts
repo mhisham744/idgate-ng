@@ -58,7 +58,8 @@ export function createStateHandler(getStore: () => SharedStateStore | null = sta
       const store = getStore()
       if (!store) return res.status(503).json({ error: 'sync-unavailable' })
       if (method === 'GET') {
-        // The usual polling request fetches a single integer, never the full shared world.
+        // The store checks tiny revision/expiry metadata. Only a due expiry
+        // loads and CAS-updates the world, even when the affected owner is offline.
         const revision = await store.revision()
         res.setHeader('ETag', '"' + revision + '"')
         if (since !== undefined && since === revision) return res.status(304).end()
@@ -66,9 +67,14 @@ export function createStateHandler(getStore: () => SharedStateStore | null = sta
         res.setHeader('ETag', '"' + snapshot.rev + '"')
         return res.status(200).json(snapshot)
       }
-      const revision = await store.compareAndSwap(baseRev!, data)
+      // Storage applies expiry before the atomic write, including older tabs
+      // that would otherwise save an already-expired link or delegation.
+      let committed = data
+      const revision = await store.compareAndSwap(baseRev!, data, world => { committed = world })
       if (revision === null) return res.status(409).json({ error: 'revision-conflict' })
-      return res.status(200).json({ rev: revision })
+      // Only transformed writes return the authoritative world. Ordinary saves
+      // retain their tiny revision-only response and unchanged polling behavior.
+      return res.status(200).json({ rev: revision, ...(committed !== data ? { data: committed } : {}) })
     } catch {
       // Never expose connection strings, provider payloads or world data to clients/logs.
       console.error(JSON.stringify({ event: 'idgate.state', outcome: 'backend-unavailable', method }))

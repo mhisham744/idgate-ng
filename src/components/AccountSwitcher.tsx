@@ -6,6 +6,9 @@ import { Avatar, Badge, Sheet, cx } from '@/ui/primitives'
 import { ActorLine, useResolveActor } from '@/components/identity'
 import { VerificationBadge } from '@/components/VerificationBadge'
 import type { ActiveAccount, ActorRef, Presence } from '@/types'
+import type { ComponentProps } from 'react'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { actorPresencePerson, usePersonPresence } from '@/lib/presence'
 
 /** Fixed tints (not remapped in dark mode) — presence reads correctly in both themes. */
 export const PRESENCE_DOT: Record<Presence, string> = {
@@ -13,6 +16,15 @@ export const PRESENCE_DOT: Record<Presence, string> = {
   busy: 'bg-amber-500',
   away: 'bg-slate-400',
   closed: 'bg-rose-500',
+}
+
+/** Post/comment avatars subscribe to transient presence instead of waiting for a world update. */
+export function ActorPresenceAvatar({ actor, ...props }: Omit<ComponentProps<typeof PresenceAvatar>, 'presence'> & { actor: ActorRef | null }) {
+  const normalId = useStore(s => s.normalId), virtuals = useStore(s => s.virtuals)
+  const person = actorPresencePerson(actor, { normalId, virtual: id => virtuals.find(role => role.id === id) })
+  const automatic = usePersonPresence(CONCEPT_17_ENABLED ? person : null)
+  const legacy = useStore(s => actor ? s.presenceOf(actor) : 'closed')
+  return <PresenceAvatar {...props} presence={CONCEPT_17_ENABLED ? automatic : legacy} />
 }
 
 /** Avatar with a user-level presence dot in the corner. */
@@ -31,10 +43,13 @@ export function PresenceAvatar({
   presence: Presence
   photo?: string
 }) {
+  const { t } = useLang()
+  const presenceLabel = t({ active: 'presenceActive', busy: 'presenceBusy', away: 'presenceAway', closed: 'presenceClosed' }[presence])
   return (
     <div className="relative shrink-0">
       <Avatar name={name} color={color} size={size} square={square} photo={photo} />
       <span
+        role="img" aria-label={presenceLabel} title={presenceLabel} data-presence={presence}
         className={cx(
           'absolute -bottom-0.5 -end-0.5 h-3 w-3 rounded-full ring-2 ring-white',
           PRESENCE_DOT[presence],

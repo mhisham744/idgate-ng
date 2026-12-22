@@ -23,6 +23,8 @@ import {
 } from 'lucide-react'
 import { useStore } from '@/store'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { CONCEPT_17_ENABLED } from '@/lib/concept17'
+import { communicationAreaCode } from '@/lib/internalCodes'
 import { useLang, bl } from '@/i18n'
 import {
   ORG_TYPE_LABELS,
@@ -62,7 +64,7 @@ import {
 } from '@/ui/primitives'
 import type { Group } from '@/types'
 
-type Tab = 'structures' | 'profiles' | 'positions' | 'virtuals' | 'delegations' | 'marketing'
+type Tab = 'structures' | 'profiles' | 'positions' | 'virtuals' | 'delegations' | 'marketing' | 'identity'
 const STRUCTURE_KINDS = Object.keys(STRUCTURE_LABELS) as StructureKind[]
 const ABILITIES: Ability[] = ['create', 'change', 'display', 'delete']
 const TAB_PERMISSIONS: Record<Tab, TransactionKey[]> = {
@@ -72,6 +74,7 @@ const TAB_PERMISSIONS: Record<Tab, TransactionKey[]> = {
   virtuals: ['admin.createVirtualAccount', 'admin.virtual.display', 'admin.virtual.edit', 'admin.virtual.block', 'admin.account.unlink', 'admin.account.block', 'admin.account.delegation.edit', 'admin.account.delegation.delete'],
   delegations: ['admin.delegation.create', 'admin.delegation.edit'],
   marketing: ['admin.marketingServices.edit'],
+  identity: ['admin.organization.display'],
 }
 const MANAGEMENT_PERMISSIONS: TransactionKey[] = ['admin.organization.display', ...Object.entries(TAB_PERMISSIONS).filter(([key]) => key !== 'marketing' || CONCEPT_16_ENABLED).flatMap(([, keys]) => keys)]
 
@@ -95,6 +98,7 @@ export function EntityManage() {
   const delegations = useStore((s) => s.delegations)
   const groups = useStore((s) => s.groups)
   const normals = useStore((s) => s.normals)
+  const communicationAreas = useStore((s) => s.communicationAreas)
   const normalId = useStore((s) => s.normalId)
   const setActive = useStore((s) => s.setActive)
 
@@ -218,7 +222,8 @@ export function EntityManage() {
     { key: 'virtuals', label: L('Virtual Entity', 'الكيان الافتراضي'), n: entVirtuals.length },
     { key: 'delegations', label: L('Delegations', 'التفويضات'), n: entDelegations.length },
     ...(CONCEPT_16_ENABLED ? [{ key: 'marketing', label: L('Marketing Services', 'الخدمات التسويقية') }] : []),
-  ] as { key: Tab; label: string; n?: number }[]).filter(item => item.key === 'marketing' || TAB_PERMISSIONS[item.key].some(key => can(key)))
+    ...(CONCEPT_17_ENABLED ? [{ key: 'identity', label: L('Organization identity', 'هوية المؤسسة') }] : []),
+  ] as { key: Tab; label: string; n?: number }[]).filter(item => item.key === 'marketing' || item.key === 'identity' || TAB_PERMISSIONS[item.key].some(key => can(key)))
   const visibleTab = tabs.some(item => item.key === tab) ? tab : tabs[0]?.key
 
   return (
@@ -279,6 +284,18 @@ export function EntityManage() {
           </Chip>
         ))}
       </div>
+
+      {visibleTab === 'identity' && CONCEPT_17_ENABLED && <Card className="p-4 sm:p-5" >
+        <section aria-label={L('Organization identity', 'هوية المؤسسة')} className="space-y-5">
+          <div><h2 className="text-base font-semibold text-slate-800">{L('Organization identity', 'هوية المؤسسة')}</h2><p className="mt-1 text-xs leading-relaxed text-slate-500">{L('Permanent reference information. These identifiers cannot be changed or deleted.', 'بيانات مرجعية ثابتة. لا يمكن تغيير هذه المعرّفات أو حذفها.')}</p></div>
+          <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <div className="min-w-0"><dt className="text-xs text-slate-500">{L('Organization description', 'وصف المؤسسة')}</dt><dd className="mt-1 break-words text-sm font-medium text-slate-800">{ent.formalName || ent.commercialName}</dd>{ent.formalName && ent.formalName !== ent.commercialName && <dd className="mt-1 break-words text-xs text-slate-500">{ent.commercialName}</dd>}</div>
+            <div className="min-w-0"><dt className="text-xs text-slate-500">{L('Organization internal code', 'الكود الداخلي للمؤسسة')}</dt><dd dir="ltr" className="mt-1 break-all font-mono text-sm font-semibold text-slate-800" data-testid="organization-internal-code">{ent.entityCode || '—'}</dd></div>
+            <div className="min-w-0"><dt className="text-xs text-slate-500">{L('Communication area description', 'وصف منطقة التواصل')}</dt><dd className="mt-1 break-words text-sm font-medium text-slate-800">{communicationAreas.find(area => area.id === ent.communicationAreaId)?.name || L('No communication area assigned', 'لم يتم تعيين منطقة تواصل')}</dd></div>
+            <div className="min-w-0"><dt className="text-xs text-slate-500">{L('Communication area internal code', 'الكود الداخلي لمنطقة التواصل')}</dt><dd dir="ltr" className="mt-1 break-all font-mono text-sm font-semibold text-slate-800" data-testid="organization-area-code">{(() => { const area = communicationAreas.find(item => item.id === ent.communicationAreaId); return area ? communicationAreaCode(area, communicationAreas) : '—' })()}</dd></div>
+          </dl>
+        </section>
+      </Card>}
 
       {visibleTab === 'structures' && (
         <div className="space-y-3">

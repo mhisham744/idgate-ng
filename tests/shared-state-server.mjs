@@ -13,7 +13,7 @@ const output = await mkdtemp(cache + '/idgate-server-tests-')
 await build({ entryPoints: { api: 'api/state.ts', state: 'server/shared-state.ts', whatsapp: 'server/whatsapp-store.ts' },
   outdir: output, outExtension: { '.js': '.mjs' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent' })
 const { createStateHandler } = await import(pathToFileURL(output + '/api.mjs').href)
-const { createNeonStateStore, createRedisStateStore, encodeWorld, decodeWorld, sanitizeWorld, MAX_STATE_BYTES, REDIS_DATA_KEY, REDIS_REV_KEY, stateStoreFromEnv } = await import(pathToFileURL(output + '/state.mjs').href)
+const { createNeonStateStore, createRedisStateStore, encodeWorld, decodeWorld, sanitizeWorld, MAX_STATE_BYTES, REDIS_DATA_KEY, REDIS_REV_KEY, REDIS_EXPIRY_KEY, stateStoreFromEnv } = await import(pathToFileURL(output + '/state.mjs').href)
 const { createNeonWhatsAppStore, createRedisWhatsAppStore, whatsAppStoreFromEnv } = await import(pathToFileURL(output + '/whatsapp.mjs').href)
 after(() => rm(output, { recursive: true, force: true }))
 
@@ -120,7 +120,7 @@ test('real PostgreSQL CAS permits one concurrent writer, preserves revisions thr
     assert.equal((await request(handler)).body.rev, 1)
     const countBefore = calls.length
     assert.equal((await request(handler, 'GET', undefined, { since: '1' })).code, 304)
-    assert.deepEqual(calls.slice(countBefore), ['SELECT rev FROM idgate_shared_state WHERE id = $1'])
+    assert.deepEqual(calls.slice(countBefore), ['SELECT rev, next_expiry_at, expiry_revision FROM idgate_shared_state WHERE id = $1'])
     assert.equal(calls.filter(sql => sql.startsWith('CREATE TABLE')).length, 1)
     const firstData = (await request(handler)).body.data
     assert.equal(firstData.normals[0].label, writes[0].code === 200 ? 'A' : 'B')
@@ -165,7 +165,7 @@ test('Redis fallback reads old snapshots, compressed records and tombstones whil
     mget: async (...keys) => { reads.push(keys); return [record, counter] },
     eval: async (script, keys, args) => { evals.push({ script, keys, args }); return args[0] === counter ? counter + 1 : -1 },
   }
-  const store = createRedisStateStore(redis)
+  const store = createRedisStateStore(redis, { expiryEnabled: false })
   const handler = createStateHandler(() => store)
   assert.equal((await request(handler, 'GET', undefined, { since: '7' })).code, 304)
   assert.deepEqual(reads, [REDIS_REV_KEY])
@@ -177,10 +177,142 @@ test('Redis fallback reads old snapshots, compressed records and tombstones whil
   assert.deepEqual(await store.snapshot(), { rev: 9, data: null })
   assert.equal(await store.compareAndSwap(8, world()), null)
   assert.equal(await store.compareAndSwap(9, world()), 10)
-  assert.deepEqual(evals[1].keys, [REDIS_DATA_KEY, REDIS_REV_KEY])
+  assert.deepEqual(evals[1].keys, [REDIS_DATA_KEY, REDIS_REV_KEY, REDIS_EXPIRY_KEY])
   assert.deepEqual(decodeWorld(JSON.parse(evals[1].args[1]).payload), world())
   counter = null; record = { rev: 4, data: world('legacy-import') }
   assert.equal(await store.revision(), 4)
+})
+
+const expiryWorld = (end) => ({ ...world(), virtuals: [{ id: 'role', entityId: 'org', positionName: 'Manager', status: 'active',
+  linkedNormalId: 'person', delegationSubjects: [], delegationLimits: [], duration: { open: true },
+  links: [{ normalId: 'person', status: 'active', validity: { open: false, to: new Date(end).toISOString() },
+    delegations: [{ delegationId: 'authority', subject: 'Approve', validity: { open: false, to: new Date(end).toISOString() } }] }] }] })
+
+test('server expiry advances on another device poll, preserves one-query 304 polling, and cannot duplicate notices', async () => {
+  const db = new PGlite()
+  const queries = []
+  let now = Date.parse('2026-12-15T00:00:00Z')
+  const deadline = now + 1000
+  const store = createNeonStateStore(async (sql, values = []) => { queries.push(sql); return (await db.query(sql, values)).rows }, { now: () => now, expiryEnabled: true })
+  const handler = createStateHandler(() => store)
+  try {
+    assert.equal((await request(handler, 'PUT', { baseRev: 0, data: expiryWorld(deadline) })).code, 200)
+    const meta = (await db.query('SELECT next_expiry_at, expiry_revision FROM idgate_shared_state')).rows[0]
+    assert.equal(Number(meta.next_expiry_at), deadline)
+    assert.equal(Number(meta.expiry_revision), 1)
+    let start = queries.length
+    assert.equal((await request(handler, 'GET', undefined, { since: '1' })).code, 304)
+    assert.deepEqual(queries.slice(start), ['SELECT rev, next_expiry_at, expiry_revision FROM idgate_shared_state WHERE id = $1'])
+    now = deadline
+    const polls = await Promise.all([request(handler, 'GET', undefined, { since: '1' }), request(handler, 'GET', undefined, { since: '1' })])
+    for (const res of polls) {
+      assert.equal(res.code, 200)
+      assert.equal(res.body.rev, 2)
+      assert.equal(res.body.data.virtuals[0].links[0].status, 'unlinked')
+      assert.deepEqual(res.body.data.virtuals[0].links[0].delegations, [])
+      assert.equal(res.body.data.messages.length, 2)
+      assert.ok(res.body.data.messages.every(message => message.system))
+    }
+    start = queries.length
+    assert.equal((await request(handler, 'GET', undefined, { since: '2' })).code, 304)
+    assert.deepEqual(queries.slice(start), ['SELECT rev, next_expiry_at, expiry_revision FROM idgate_shared_state WHERE id = $1'])
+    // A pre-feature browser submitting expired links gets normalized in the same CAS.
+    assert.equal((await request(handler, 'PUT', { baseRev: 2, data: { ...expiryWorld(deadline), messages: polls[0].body.data.messages } })).code, 200)
+    const updated = await store.snapshot()
+    assert.equal(updated.data.virtuals[0].links[0].status, 'unlinked')
+    assert.equal(updated.data.messages.length, 2)
+  } finally { await db.close() }
+})
+
+test('existing pre-feature rows initialize metadata lazily without replacing payloads or bumping unchanged revisions', async () => {
+  const db = new PGlite()
+  const now = Date.parse('2026-12-15T00:00:00Z')
+  try {
+    await db.exec('CREATE TABLE idgate_shared_state (id text PRIMARY KEY, rev bigint NOT NULL, payload text, updated_at timestamptz DEFAULT now())')
+    const original = encodeWorld(expiryWorld(now + 1000))
+    await db.query('INSERT INTO idgate_shared_state (id, rev, payload) VALUES ($1, $2, $3)', ['classic-v7', 12, original])
+    const store = createNeonStateStore(async (sql, values = []) => (await db.query(sql, values)).rows, { now: () => now, expiryEnabled: true })
+    assert.equal(await store.revision(), 12)
+    const row = (await db.query('SELECT rev, payload, next_expiry_at, expiry_revision FROM idgate_shared_state')).rows[0]
+    assert.equal(Number(row.rev), 12)
+    assert.equal(row.payload, original)
+    assert.equal(Number(row.expiry_revision), 12)
+    assert.equal(Number(row.next_expiry_at), now + 1000)
+  } finally { await db.close() }
+})
+
+test('disabled expiry preserves old behavior and can be re-enabled without losing pending expiration', async () => {
+  const db = new PGlite()
+  const now = Date.parse('2026-12-15T00:00:00Z')
+  let enabled = false
+  const store = createNeonStateStore(async (sql, values = []) => (await db.query(sql, values)).rows, { now: () => now, expiryEnabled: () => enabled })
+  try {
+    assert.equal(await store.compareAndSwap(0, expiryWorld(now - 1000)), 1)
+    assert.equal(await store.revision(), 1)
+    assert.equal((await store.snapshot()).data.virtuals[0].status, 'active')
+    enabled = true
+    assert.equal(await store.revision(), 2)
+    assert.equal((await store.snapshot()).data.virtuals[0].status, 'unlinked')
+    enabled = false
+    assert.equal(await store.revision(), 2)
+    assert.equal((await store.snapshot()).data.messages.length, 2)
+  } finally { await db.close() }
+})
+
+test('writes from a rolled-back deployment invalidate old expiry metadata by revision', async () => {
+  const db = new PGlite()
+  const now = Date.parse('2026-12-15T00:00:00Z')
+  const store = createNeonStateStore(async (sql, values = []) => (await db.query(sql, values)).rows, { now: () => now, expiryEnabled: true })
+  try {
+    assert.equal(await store.compareAndSwap(0, world()), 1)
+    // Simulate the immutable pre-feature deployment: it updates rev and payload only.
+    await db.query('UPDATE idgate_shared_state SET rev = rev + 1, payload = $1', [encodeWorld(expiryWorld(now - 1000))])
+    assert.equal(await store.revision(), 3)
+    const snapshot = await store.snapshot()
+    assert.equal(snapshot.data.virtuals[0].status, 'unlinked')
+    assert.equal(snapshot.data.messages.length, 2)
+    assert.equal(await store.revision(), 3)
+  } finally { await db.close() }
+})
+
+test('Redis expiry metadata stays small and legacy records are initialized with guarded writes', async () => {
+  let now = Date.parse('2026-12-15T00:00:00Z')
+  const deadline = now + 1000
+  const values = new Map([[REDIS_DATA_KEY, { rev: 7, data: expiryWorld(deadline) }], [REDIS_REV_KEY, 7]])
+  const reads = []
+  const redis = {
+    get: async key => { reads.push([key]); return values.get(key) ?? null },
+    mget: async (...keys) => { reads.push(keys); return keys.map(key => values.get(key) ?? null) },
+    eval: async (_script, _keys, args) => {
+      const current = Math.max(values.get(REDIS_REV_KEY) ?? 0, values.get(REDIS_DATA_KEY)?.rev ?? 0)
+      if (args.length === 2) {
+        if (args[0] !== current) return 0
+        values.set(REDIS_EXPIRY_KEY, JSON.parse(args[1])); values.set(REDIS_REV_KEY, current)
+        return 1
+      }
+      if (args[0] !== current) return -1
+      values.set(REDIS_DATA_KEY, { ...JSON.parse(args[1]), rev: current + 1 })
+      values.set(REDIS_REV_KEY, current + 1)
+      values.set(REDIS_EXPIRY_KEY, { ...JSON.parse(args[3]), rev: current + 1 })
+      return current + 1
+    },
+  }
+  const store = createRedisStateStore(redis, { now: () => now, expiryEnabled: true })
+  assert.equal(await store.revision(), 7)
+  assert.equal(values.get(REDIS_EXPIRY_KEY).nextExpiryAt, deadline)
+  const count = reads.length
+  assert.equal(await store.revision(), 7)
+  assert.deepEqual(reads.slice(count), [[REDIS_REV_KEY, REDIS_EXPIRY_KEY]])
+  now = deadline
+  assert.equal(await store.revision(), 8)
+  const snapshot = await store.snapshot()
+  assert.equal(snapshot.data.virtuals[0].status, 'unlinked')
+  assert.equal(snapshot.data.messages.length, 2)
+  assert.equal(await store.revision(), 8)
+  // A reset tombstone is checked, never resurrected by expiry initialization.
+  assert.equal(await store.compareAndSwap(8, null), 9)
+  assert.equal(await store.revision(), 9)
+  assert.deepEqual(await store.snapshot(), { rev: 9, data: null })
 })
 
 test('WhatsApp PostgreSQL storage isolates peers, deduplicates webhook delivery and keeps the latest 200 in chronological order', async () => {
@@ -208,4 +340,78 @@ test('WhatsApp Redis fallback preserves legacy chronological reads without sendi
   assert.deepEqual(await store.list('123'), [old, latest])
   await store.append(latest)
   assert.deepEqual(calls, [['push', 'wa:thread:123', latest], ['trim', 'wa:thread:123', 0, 199]])
+})
+
+test('expiry growth at the snapshot size limit rejects atomically and leaves the original world readable', async () => {
+  const db = new PGlite()
+  let now = Date.parse('2030-01-01T00:00:00Z')
+  const deadline = now + 1000
+  const store = createNeonStateStore(async (sql, values = []) => (await db.query(sql, values)).rows, { now: () => now, expiryEnabled: true })
+  const large = { ...expiryWorld(deadline), padding: '' }
+  large.padding = 'x'.repeat(MAX_STATE_BYTES - Buffer.byteLength(JSON.stringify(large)) - 128)
+  try {
+    assert.ok(Buffer.byteLength(JSON.stringify(large)) < MAX_STATE_BYTES)
+    assert.equal(await store.compareAndSwap(0, large), 1)
+    assert.deepEqual((await store.snapshot()).data, large)
+    const before = (await db.query('SELECT rev, payload, next_expiry_at, expiry_revision FROM idgate_shared_state')).rows[0]
+    now = deadline
+    // A due poll and a direct update both add notices/audit. Neither may commit
+    // a world that decodeWorld would be unable to read after compression.
+    await assert.rejects(() => store.revision(), /Stored snapshot exceeds limit/)
+    await assert.rejects(() => store.compareAndSwap(1, large), /Stored snapshot exceeds limit/)
+    const afterFailure = (await db.query('SELECT rev, payload, next_expiry_at, expiry_revision FROM idgate_shared_state')).rows[0]
+    assert.deepEqual(afterFailure, before)
+    assert.deepEqual(await store.snapshot(), { rev: 1, data: large })
+    // Freeing capacity allows the same transition, with no silent trimming of
+    // existing records and no duplicate notices after a subsequent poll.
+    assert.equal(await store.compareAndSwap(1, { ...large, padding: '' }), 2)
+    const recovered = await store.snapshot()
+    assert.equal(recovered.rev, 2)
+    assert.equal(recovered.data.virtuals[0].status, 'unlinked')
+    assert.equal(recovered.data.messages.length, 2)
+    assert.equal(recovered.data.virtuals[0].links[0].expiredDelegations.length, 1)
+    assert.equal(await store.revision(), 2)
+    assert.deepEqual(await store.snapshot(), recovered)
+  } finally { await db.close() }
+})
+
+test('transformed PUT acknowledges the exact committed world while ordinary saves and 304 reads stay small', async () => {
+  const db = new PGlite()
+  let now = Date.parse('2030-01-01T00:00:00Z')
+  const deadline = now + 1000
+  const store = createNeonStateStore(async (sql, values = []) => (await db.query(sql, values)).rows, { now: () => now, expiryEnabled: true })
+  const handler = createStateHandler(() => store)
+  try {
+    const backup = expiryWorld(deadline)
+    const initial = await request(handler, 'PUT', { baseRev: 0, data: backup })
+    assert.equal(initial.code, 200)
+    assert.deepEqual(initial.body, { rev: 1 })
+    now = deadline
+    const result = await request(handler, 'PUT', { baseRev: 1, data: backup })
+    assert.equal(result.code, 200)
+    assert.equal(result.body.rev, 2)
+    // JSON-round-trip mirrors the real response and persisted representation,
+    // both of which omit undefined legacy fields removed by expiry.
+    assert.deepEqual(JSON.parse(JSON.stringify(result.body)), await store.snapshot())
+    assert.equal(result.body.data.virtuals[0].status, 'unlinked')
+    assert.equal(result.body.data.messages.length, 2)
+    assert.equal(result.body.data.virtuals[0].links[0].expiredDelegations.length, 1)
+    const unchanged = await request(handler, 'GET', undefined, { since: '2' })
+    assert.equal(unchanged.code, 304)
+    assert.equal(unchanged.body, undefined)
+    const ordinary = await request(handler, 'PUT', { baseRev: 2, data: result.body.data })
+    assert.deepEqual(ordinary.body, { rev: 3 })
+    let callbackRan = false
+    assert.equal(await store.compareAndSwap(0, backup, () => { callbackRan = true }), null)
+    assert.equal(callbackRan, false)
+    assert.deepEqual((await store.snapshot()).data.messages, JSON.parse(JSON.stringify(result.body.data.messages)))
+    // Restoring into a reset workspace has the same authoritative response.
+    assert.deepEqual((await request(handler, 'DELETE', { baseRev: 3 })).body, { rev: 4 })
+    const restored = await request(handler, 'PUT', { baseRev: 4, data: backup })
+    assert.equal(restored.code, 200)
+    assert.equal(restored.body.rev, 5)
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.body)), await store.snapshot())
+    assert.equal(restored.body.data.virtuals[0].status, 'unlinked')
+    assert.equal(restored.body.data.messages.length, 2)
+  } finally { await db.close() }
 })
