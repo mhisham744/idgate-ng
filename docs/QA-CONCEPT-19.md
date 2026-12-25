@@ -40,5 +40,6 @@ Compiled checks run in Chromium/WebKit at 1440px and 320px, covering Note Store 
 - Eight compiled requirement-19 journeys passed: enabled and feature-off builds, each at desktop/320px in both engines. Four compiled baseline sign-in/navigation/mobile/Excel-export journeys passed.
 - App and server TypeScript checks, normal/feature-off builds and whitespace checks passed. The pre-existing bundle-size advisory remains.
 - Independent review found and resolved saved-class editing during rollback, upload/draft navigation races and a storage-limit retry edge case. A presence regression fixture was corrected to stop renewing a fixed lease when its fake clock advanced; product presence behavior was unchanged.
+- Existing class-list and Quick Access tests were updated for the eight new classes and Note Store shortcut. Their focused reruns passed in both engines, including empty shortcut defaults and English/Arabic phone layouts.
 
 Full-suite and published verification are recorded with the release below.

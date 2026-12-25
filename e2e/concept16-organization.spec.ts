@@ -76,7 +76,8 @@ test('virtual entity class creates, displays and edits with reload persistence a
   await bindStore(page)
   const entityClass = page.getByLabel('Entity Class')
   await expect(entityClass).toHaveValue('regular')
-  await expect(entityClass.locator('option')).toHaveText(['Org. Admin.', 'Com. Admin.', 'Business Admin.', 'HR Admin.', 'Advance', 'Core', 'Regular'])
+  await expect(entityClass.locator('option')).toHaveText(['Org. Admin.', 'Com. Admin.', 'Business Admin.', 'HR Admin.', 'Advance', 'Core', 'Regular',
+    'Vendor', 'Admin. Vendor', 'Customer', 'Admin. Customer', 'Gov. Auth.', 'Admin. Gov. Auth.', 'Other Relation', 'Admin. Other Relation'])
   await page.getByLabel('Positions').selectOption('qa-org16-position')
   await page.getByLabel('Profile', { exact: false }).selectOption('qa-org16-service-profile')
   await entityClass.selectOption('com-admin')

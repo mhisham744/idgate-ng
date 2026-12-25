@@ -33,7 +33,7 @@ Actions deliberately performed after rollback follow the earlier rules. For exam
 
 The only additive database table is idgate_note_files, created lazily by the Note Store API. It shares the existing 48 MiB attachment budget with Marketing media. Files are limited to 3 MiB each and five per note. Bytes are stored separately from shared snapshots and downloaded on demand.
 
-Leave the table and budget records in place during rollback. No table drop, budget reset or file deletion is needed. Authenticated requests under the existing demo identity model can still retrieve retained attachments from a feature-off build; new uploads are disabled. Older immutable deployments have no Note Store API, but switching back to v1.12.0 restores access to retained files.
+Leave the table and budget records in place during rollback. No table drop, budget reset or file deletion is needed. Owner-scoped requests under the existing demo identity model can still retrieve retained attachments from a feature-off build; new uploads are disabled. Older immutable deployments have no Note Store API, but switching back to v1.12.0 restores access to retained files.
 
 Deleting a note removes its log record, while its uploaded files remain retained. This avoids invalidating existing backups. JSON workspace backups preserve attachment references; they are not standalone binary-file exports.
 

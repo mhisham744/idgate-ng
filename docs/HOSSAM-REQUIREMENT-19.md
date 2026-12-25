@@ -16,3 +16,15 @@ Refresh once before testing and check that Settings shows version 1.12.0. Use th
 Please report the account used, screen, expected result and actual result. A screenshot or short recording helps with mobile issues. Avoid deleting real organization data while testing.
 
 Requirement 19 has a saved pre-change release, a feature switch and a [rollback guide](CONCEPT-19-ROLLBACK.md).
+
+## Short email draft
+
+Subject: IDGate — requirement 19 ready for testing
+
+Hi Hossam,
+
+Requirement 19 is ready to test: https://idgate-ng.vercel.app/
+
+Please refresh once and check version 1.12.0. The update includes Note Store, delegation-profile editing, structures and custom codes on linked accounts, and the new relation classes/directories. Please try it on desktop, iPhone and Android and send me any issues you find. All changes have a rollback option.
+
+Thanks,
