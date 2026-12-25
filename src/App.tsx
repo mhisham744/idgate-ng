@@ -37,6 +37,8 @@ import { Wallet } from '@/screens/Wallet'
 import { VerifyCredential } from '@/screens/VerifyCredential'
 import { Tawkeel } from '@/screens/Tawkeel'
 import { PostStore } from '@/screens/PostStore'
+import { NoteStore } from '@/screens/NoteStore'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
 import { WhatsAppTest } from '@/screens/WhatsAppTest'
 import { useSeedHashBackfill } from '@/lib/backfill'
 
@@ -76,6 +78,7 @@ function Shell() {
         <Route path="/settings/tawkeel" element={<Tawkeel />} />
         <Route path="/settings/wallet" element={<Wallet />} />
         <Route path="/settings/post-store" element={<PostStore />} />
+        {CONCEPT_19_ENABLED && <Route path="/settings/note-store" element={<NoteStore />} />}
         <Route path="/settings/entities" element={<MyEntities />} />
         <Route path="/settings/entities/new" element={<EntityWizard />} />
         <Route path="/settings/entity/:id" element={<EntityManage />} />

@@ -134,3 +134,15 @@ test('existing authority-share recipients receive one deterministic notice and p
   assert.equal(result.world.messages.filter(message => message.to[0].normalId === 'recipient').length, 1)
   assert.equal(applyAccountExpiry(result.world, at + 100).changed, false)
 })
+
+test('requirement 19 removes generated Arabic translations and rollback retains bilingual formatting without rewriting history', () => {
+  const input = world([role({ links: [{ normalId: 'a', status: 'active', validity: expired, delegations: [grant('expired')] }] })])
+  input.messages = [{ id: 'history', subject: 'Old notice / سابق', body: 'Untouched / محفوظ' }]
+  const enabled = applyAccountExpiry(input, at).world
+  const disabled = applyAccountExpiry(input, at, { englishOnly: false }).world
+  assert.equal(enabled.messages[0], input.messages[0])
+  assert.deepEqual(enabled.virtuals, disabled.virtuals)
+  assert.deepEqual(enabled.messages.map(message => message.id), disabled.messages.map(message => message.id))
+  for (const message of enabled.messages.slice(1)) assert.doesNotMatch(message.subject + message.body, /[\u0600-\u06ff]/)
+  for (const message of disabled.messages.slice(1)) assert.match(message.subject + message.body, /[\u0600-\u06ff]/)
+})

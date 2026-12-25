@@ -11,6 +11,7 @@
 .resource-page .ui-button > svg { flex-shrink: 0; }
 .resource-browse-controls { display: grid; gap: 8px; }
 .resource-tabs { display: grid; gap: 8px; min-width: 0; }
+.resource-tabs-one { grid-template-columns: minmax(0, 1fr); max-width: 220px; }
 .resource-tabs-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .resource-tabs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .resource-tabs-structures { grid-template-columns: repeat(4, minmax(0, 1fr)); }

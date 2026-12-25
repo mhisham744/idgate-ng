@@ -6,7 +6,7 @@ async function bind(page: Page, url: string) {
     ;(window as any).presence17Store = (await import(url)).useStore
   }, url)
 }
-async function boot(page: Page, handler?: (beat: Beat) => { status?: number; people?: Record<string, any> }) {
+async function boot(page: Page, handler?: (beat: Beat) => { status?: number; now?: number; people?: Record<string, any> }) {
   const requests: Beat[] = []
   let storeModule = '/src/store/index.ts'
   page.on('response', response => { if (response.url().includes('/src/store/index.ts')) storeModule = response.url() })
@@ -15,7 +15,7 @@ async function boot(page: Page, handler?: (beat: Beat) => { status?: number; peo
     if (path === '/api/presence') {
       const beat = route.request().postDataJSON() as Beat; requests.push(beat)
       const result = handler?.(beat) ?? {}
-      return route.fulfill({ status: result.status ?? 200, json: { now: Date.now(), people: result.people ?? {} } })
+      return route.fulfill({ status: result.status ?? 200, json: { now: result.now ?? Date.now(), people: result.people ?? {} } })
     }
     return route.fulfill({ status: path === '/api/state' ? 404 : 200, json: path === '/api/egypt-news' ? { items: [] } : {} })
   })
@@ -162,10 +162,12 @@ test('Directory and message/tool recipient suggestions show live person status',
 
 test('post and composer avatars react to presence changes without shared-world writes', async ({ page }) => {
   await page.clock.install()
-  await boot(page, () => {
-    const now = Date.now()
-    return { people: { n_sara: { activeUntil: now - 1, busyUntil: now + 2000, awayUntil: now + 4000 } } }
-  })
+  const leaseStart = Date.now()
+  let serverNow = leaseStart
+  // Sara stops heartbeating: querying her again must not renew her fixed lease.
+  // Advance the mock server with the fake browser clock, independently of Node time.
+  const people = { n_sara: { activeUntil: leaseStart - 1, busyUntil: leaseStart + 2000, awayUntil: leaseStart + 4000 } }
+  await boot(page, () => ({ now: serverNow, people }))
   await page.evaluate(() => {
     const store = (window as any).presence17Store
     store.setState({ posts: [{ id: 'qa17-presence-post', author: { kind: 'normal', normalId: 'n_sara' }, body: 'Live post presence', createdAt: new Date().toISOString(), category: 'friend', reactionsBy: {}, comments: [], savedBy: [], audience: ['n:n_hossam'] }] })
@@ -174,6 +176,7 @@ test('post and composer avatars react to presence changes without shared-world w
   const author = page.locator('.cw-post [data-presence]').first()
   await expect(author).toHaveAttribute('data-presence', 'busy')
   const before = await page.evaluate(() => JSON.stringify((window as any).presence17Store.getState().posts))
+  serverNow += 5000
   await page.clock.fastForward(5000)
   await expect(author).toHaveAttribute('data-presence', 'closed')
   await expect(page.locator('.cw-feed-compose [data-presence]')).toHaveAttribute('data-presence', 'active')

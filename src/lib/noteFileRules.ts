@@ -1,0 +1,8 @@
+export const NOTE_FILE_LIMIT = 3 * 1024 * 1024
+export const NOTE_FILE_COUNT = 5
+export const NOTE_TEXT_LIMIT = 20000
+export const NOTE_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf', 'text/plain', 'text/csv', 'application/zip', 'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.presentationml.presentation']
+export const NOTE_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,.pdf,.txt,.csv,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx'
+const extensions: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }
+export const noteFileType = (file: Pick<File, 'type' | 'name'>): string => NOTE_FILE_TYPES.includes(file.type) ? file.type : extensions[file.name.split('.').at(-1)?.toLowerCase() ?? ''] ?? ''
+export const safeNoteFileName = (name: string): string => Array.from(name.split(String.fromCharCode(92)).join('/').split('/').pop() ?? '').filter(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127).join('').trim().slice(0, 200) || 'attachment'

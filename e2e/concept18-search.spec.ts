@@ -62,7 +62,7 @@ test('link requests reveal matching people only and keep the selected person whi
   await expect(page.getByText('Selected: Alpha Tester', { exact: true })).toHaveCount(0)
   await search.fill('outside')
   await results.getByRole('button', { name: /Outside Tester/ }).click()
-  await page.getByRole('combobox', { name: /^Organization/ }).selectOption('s18-org')
+  await page.getByRole('combobox', { name: /^Organization(?! Structure)/ }).selectOption('s18-org')
   await page.getByRole('combobox', { name: /^Virtual entity/ }).selectOption('s18-target')
   await page.getByRole('button', { name: 'Send link request', exact: true }).click()
   await expect(page.getByText(/Link request sent — waiting/)).toBeVisible()

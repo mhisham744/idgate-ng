@@ -1,0 +1,33 @@
+.note-store-heading { display:flex; align-items:flex-start; gap:16px; }
+.note-store-heading > span { display:grid; place-items:center; flex-shrink:0; width:52px; height:52px; border-radius:18px; background:rgb(var(--c-gate-100)); color:rgb(var(--c-gate-700)); }
+.note-store-heading > div { min-width:0; }
+.note-store-heading h1 { margin:2px 0 5px; font-size:clamp(25px,4vw,34px); font-weight:750; letter-spacing:-.04em; color:var(--ink); }
+.note-store-heading p { font-size:13px; color:var(--ink-soft); line-height:1.6; }
+.note-store-heading p:first-child { font-size:10px; letter-spacing:.12em; text-transform:uppercase; }
+.note-store-tabs { display:flex; gap:5px; width:fit-content; max-width:100%; padding:5px; border:1px solid var(--line); background:var(--surface); border-radius:16px; }
+.note-store-tabs button { display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 17px; font-size:13px; border-radius:11px; color:var(--ink-soft); }
+.note-store-tabs button[aria-selected=true] { background:rgb(var(--c-gate-100)); color:var(--ink); font-weight:650; }
+.note-store-tabs button span { min-width:22px; padding:2px 6px; border-radius:8px; background:rgb(var(--c-gate-50)); font-size:11px; }
+.note-store-editor { max-width:780px; padding:24px; background:var(--surface); border:1px solid var(--line); border-radius:20px; }
+.note-store-success { display:flex; align-items:center; gap:8px; color:rgb(var(--c-gate-700)); font-size:13px; }
+.note-store-attachments { padding-top:15px; border-top:1px solid var(--line); }
+.note-store-file { display:flex; align-items:center; gap:10px; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:12px; color:var(--ink-soft); }
+.note-store-file > svg { flex-shrink:0; }
+.note-store-file > span { min-width:0; flex:1; }
+.note-store-file strong { display:block; overflow-wrap:anywhere; font-size:12px; color:var(--ink); font-weight:550; }
+.note-store-file small { display:block; margin-top:2px; font-size:10px; }
+.note-store-file > button { flex-shrink:0; }
+.note-store-file > button[aria-label^=Remove],.note-store-file > button[aria-label^=إزالة] { padding:8px; border-radius:8px; }
+.note-store-log { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.note-store-card { min-width:0; border:1px solid var(--line); border-radius:18px; background:var(--surface); overflow:hidden; }
+.note-store-open { display:block; text-align:start; width:100%; padding:18px 18px 10px; }
+.note-store-open > span { display:block; font-size:11px; color:rgb(var(--c-gate-700)); overflow-wrap:anywhere; }
+.note-store-open h2 { margin:8px 0; font-size:17px; font-weight:650; color:var(--ink); overflow-wrap:anywhere; }
+.note-store-open p { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; color:var(--ink-soft); font-size:12px; line-height:1.7; white-space:pre-wrap; }
+.note-store-card-meta { display:flex; gap:10px; flex-wrap:wrap; justify-content:space-between; padding:0 18px 14px; color:var(--ink-soft); font-size:10px; }
+.note-store-card-meta span { display:flex; align-items:center; gap:4px; }
+.note-store-actions { display:flex; flex-wrap:wrap; gap:3px; padding:7px; border-top:1px solid var(--line); }
+.note-store-related { display:flex; flex-direction:column; gap:4px; padding-bottom:14px; border-bottom:1px solid var(--line); }
+.note-store-related strong { font-size:13px; overflow-wrap:anywhere; }
+.note-store-related span { font-size:11px; overflow-wrap:anywhere; color:var(--ink-soft); }
+@media(max-width:640px) { .note-store-editor { padding:16px; border-radius:16px; } .note-store-log { grid-template-columns:minmax(0,1fr); } .note-store-heading { gap:11px; } .note-store-heading > span { width:43px; height:43px; border-radius:14px; } .note-store-tabs { width:100%; } .note-store-tabs button { flex:1; padding:10px; } .note-store-file { flex-wrap:wrap; } .note-store-file > span { flex-basis:calc(100% - 64px); } }

@@ -15,6 +15,15 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.12.0 — Requirement 19
+
+- Organization setup supports displaying, editing and deleting delegation profiles. Existing communication areas can be reused only by personal accounts administering an organization in that area; first-use areas and existing owned drafts remain supported.
+- Corporate, Relation, Organization and Geographical nodes are assigned when linking each person. Ten optional V.Code fields support custom titles and preserve text, numbers and leading zeroes. Personal Master Data shows each person's assignments and codes.
+- Added Vendor, Customer, Gov. Auth. and Other Relation classes plus their four Admin classes. Their directories show only People in the matching administrator class. Legacy Position Code and Additional Code fields are hidden without deleting saved values.
+- Settings includes Note Store after Post Store, with account selection, subject, text/numbers, image/document upload, download, searchable log and edit/delete. Durable attachment bytes stay outside workspace snapshots and share the existing bounded Neon media budget.
+- Newly generated link/delegation expiry notices use English text. Existing notices are preserved.
+- Requirement 19 has independent client/server switches, an untouched release tag, private backup and documented rollback. Saved new data survives feature-off builds; failed link, profile, organization and note saves preserve data for retry. Studio remains unchanged.
+
 ## v1.11.0 — Requirement 18
 
 - Classic navigation now calls Overview Home. Every Personal Master Data virtual account displays its full address directly after the organization.

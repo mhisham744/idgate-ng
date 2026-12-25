@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { useStore } from '@/store'
 import { canManageEntity } from '@/lib/authorization'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
 import { ENTITY_CLASS_OPTIONS, entityClassLabel, normalizeEntityClass } from '@/data/entityClasses'
 import { useLang, bl } from '@/i18n'
 import { STRUCTURE_LABELS } from '@/data/reference'
@@ -64,7 +65,7 @@ export function VirtualEntityForm({
         positionName: pos.name,
         ...(CONCEPT_16_ENABLED ? { entityClass } : {}),
         profileIds: profId ? [profId] : [],
-        structure,
+        ...(!CONCEPT_19_ENABLED ? { structure } : {}),
       })
     } else {
       addVirtual({
@@ -72,7 +73,7 @@ export function VirtualEntityForm({
         positionId: pos.id,
         positionName: pos.name,
         ...(CONCEPT_16_ENABLED ? { entityClass } : {}),
-        structure,
+        structure: CONCEPT_19_ENABLED ? {} : structure,
         profileIds: profId ? [profId] : [],
         delegationSubjects: [],
         delegationLimits: [],
@@ -113,6 +114,7 @@ export function VirtualEntityForm({
       {CONCEPT_16_ENABLED && <Field label={L('Entity Class', 'فئة الكيان')} required>
         <Select value={entityClass} onChange={event => setEntityClass(event.target.value as EntityClass)}>
           {ENTITY_CLASS_OPTIONS.map(option => <option key={option.value} value={option.value}>{L(option.en, option.ar)}</option>)}
+          {existing?.entityClass && !ENTITY_CLASS_OPTIONS.some(option => option.value === existing.entityClass) && <option value={existing.entityClass}>{entityClassLabel(existing.entityClass, lang)}</option>}
         </Select>
       </Field>}
       <Field label={L('Profile', 'البروفايل')} required>
@@ -126,7 +128,7 @@ export function VirtualEntityForm({
       {profiles.length === 0 && (
         <p className="text-xs text-amber-600">{L('Create an authorization profile first.', 'أنشئ بروفايل صلاحيات أولًا.')}</p>
       )}
-      {STRUCTURE_KINDS.map((kind) => {
+      {!CONCEPT_19_ENABLED && STRUCTURE_KINDS.map((kind) => {
         const opts = structures.filter((n) => n.kind === kind)
         if (opts.length === 0) return null
         return (
@@ -173,9 +175,11 @@ export function VirtualEntityDetail({ virtualId }: { virtualId: string }) {
     { label: L('Position', 'الوظيفة'), value: v.positionName },
     ...(CONCEPT_16_ENABLED ? [{ label: L('Entity Class', 'فئة الكيان'), value: entityClassLabel(v.entityClass, lang) }] : []),
     { label: L('Profile', 'البروفايل'), value: profileNames || '—' },
-    ...STRUCTURE_KINDS.map((kind) => ({ label: bl(STRUCTURE_LABELS[kind], lang), value: nodeName(kind) })),
-    { label: L('Position code', 'كود المنصب'), value: v.positionCode || '—', mono: true },
-    { label: L('Additional codes', 'أكواد إضافية'), value: (v.additionalCodes && v.additionalCodes.length > 0) ? v.additionalCodes.join(', ') : '—', mono: true },
+    ...(!CONCEPT_19_ENABLED ? [
+      ...STRUCTURE_KINDS.map((kind) => ({ label: bl(STRUCTURE_LABELS[kind], lang), value: nodeName(kind) })),
+      { label: L('Position code', 'كود المنصب'), value: v.positionCode || '—', mono: true },
+      { label: L('Additional codes', 'أكواد إضافية'), value: (v.additionalCodes && v.additionalCodes.length > 0) ? v.additionalCodes.join(', ') : '—', mono: true },
+    ] : []),
     { label: L('Address', 'العنوان'), value: r.address || '—', mono: true },
   ]
 

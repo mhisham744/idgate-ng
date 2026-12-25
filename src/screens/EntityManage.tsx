@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
+import { activeLinkStructures } from '@/lib/linkAccountData'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -379,7 +381,9 @@ export function EntityManage() {
                   <Card key={kind} className="space-y-2 p-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{bl(STRUCTURE_LABELS[kind], lang)}</div>
                     {nodes.map((node) => {
-                      const inNode = entVirtuals.filter((v) => v.structure?.[kind] === node.id)
+                      const inNode = entVirtuals.filter((v) => CONCEPT_19_ENABLED
+                        ? activeLinkStructures(v).some(link => link.structure[kind] === node.id)
+                        : v.structure?.[kind] === node.id)
                       return (
                         <div key={node.id} className="rounded-xl bg-slate-50 px-3 py-2">
                           <div className="text-sm font-medium text-slate-700">{node.name}</div>
@@ -832,7 +836,7 @@ function VirtualRow({
         </div>
         <Badge tone={entTone}>{entStatus}</Badge>
       </div>
-      {(v.positionCode || (v.additionalCodes && v.additionalCodes.length > 0)) && (
+      {!CONCEPT_19_ENABLED && (v.positionCode || (v.additionalCodes && v.additionalCodes.length > 0)) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
           {v.positionCode && (
             <span className="inline-flex items-center gap-1">

@@ -1,5 +1,6 @@
 import type { ActorRef, ContactRequest, Country, Language, LegalEntity, NormalCharacter, Vacancy, VirtualCharacter } from '@/types'
 import { actorKey } from '@/lib/identity'
+import { relationDirectoryAllows } from '@/lib/relationDirectory'
 
 export type Fluency = 'Basic' | 'Average' | 'Fluent'
 export const RECRUITMENT_COUNTRIES: Country[] = ['Egypt', 'USA', 'France', 'Germany', 'India']
@@ -44,6 +45,7 @@ export function directoryActors(context: RecruitmentContext, actor: ActorRef): A
   const key = actorKey(actor)
   const people = new Map<string, ActorRef>()
   const add = (ref: ActorRef) => {
+    if (!relationDirectoryAllows(context, actor, ref)) return
     if (actorKey(ref) === key) return
     if (ref.kind === 'normal' ? !context.normals.some(person => person.id === ref.normalId) : !context.virtuals.some(role => role.id === ref.virtualId && role.status === 'active')) return
     people.set(actorKey(ref), ref.kind === 'normal' ? { kind: 'normal', normalId: ref.normalId } : { kind: 'virtual', virtualId: ref.virtualId })

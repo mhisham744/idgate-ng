@@ -1,11 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, Link2, Search, Check, X } from 'lucide-react'
 import { useStore } from '@/store'
-import { useLang } from '@/i18n'
+import { useLang, bl } from '@/i18n'
 import { Button, Card, Field, Select, Input, EmptyState, Badge, cx } from '@/ui/primitives'
 import type { Validity } from '@/types'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
+import { canManageEntity } from '@/lib/authorization'
+import { LINK_STRUCTURE_KINDS, emptyVirtualCodes, normalizeLinkAccountData, defaultCodeTitle } from '@/lib/linkAccountData'
+import type { LinkStructure } from '@/lib/linkAccountData'
+import { STRUCTURE_LABELS } from '@/data/reference'
 
 /** A small Open | Limited(from/to) validity control. */
 function ValidityPicker({ value, onChange, L }: { value: Validity; onChange: (v: Validity) => void; L: (en: string, ar: string) => string }) {
@@ -48,7 +53,7 @@ function ValidityPicker({ value, onChange, L }: { value: Validity; onChange: (v:
  */
 export function LinkPosition() {
   const nav = useNavigate()
-  const { t, isRtl } = useLang()
+  const { t, lang, isRtl } = useLang()
   const L = (en: string, ar: string) => (isRtl ? ar : en)
 
   const normalId = useStore((s) => s.normalId)
@@ -59,13 +64,16 @@ export function LinkPosition() {
   const normals = useStore((s) => s.normals)
   const delegations = useStore((s) => s.delegations)
   const requestLink = useStore((s) => s.requestLink)
+  const structures = useStore((s) => s.structures)
+  const actingRole = active?.kind === 'virtual' ? virtuals.find(role => role.id === active.virtualId) : undefined
+  const mayManage = useStore(s => canManageEntity(s, actingRole?.entityId, 'admin.createLinkRequest'))
 
   // Only an authorized virtual account may send link requests (not a personal account).
-  const authorized = active?.kind === 'virtual' && can('admin.createLinkRequest')
+  const authorized = active?.kind === 'virtual' && can('admin.createLinkRequest') && (!CONCEPT_19_ENABLED || mayManage)
 
   const myEntities = useMemo(
-    () => entities.filter((e) => e.adminNormalId === normalId || e.managingDirectorNormalId === normalId),
-    [entities, normalId],
+    () => entities.filter((e) => CONCEPT_19_ENABLED ? e.id === actingRole?.entityId : e.adminNormalId === normalId || e.managingDirectorNormalId === normalId),
+    [entities, normalId, actingRole?.entityId],
   )
 
   const [entId, setEntId] = useState('')
@@ -76,6 +84,13 @@ export function LinkPosition() {
   // Multi-select grant delegation: delegationId → its own validity window.
   const [sel, setSel] = useState<Record<string, Validity>>({})
   const [msg, setMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
+  const [nodes, setNodes] = useState<LinkStructure>({})
+  const [vCodes, setVCodes] = useState(emptyVirtualCodes)
+  useEffect(() => {
+    if (!CONCEPT_19_ENABLED) return
+    setEntId(''); setVId(''); setNId(''); setQuery(''); setSel({}); setMsg(null); setLinkValidity({ open: true })
+  }, [normalId, active?.kind, active?.kind === 'virtual' ? active.virtualId : ''])
+  useEffect(() => { if (CONCEPT_19_ENABLED) { setNodes({}); setVCodes(emptyVirtualCodes()) } }, [entId, vId, nId])
 
   const entVirtuals = entId ? virtuals.filter((v) => v.entityId === entId) : []
   const entDelegations = entId ? delegations.filter((d) => d.entityId === entId) : []
@@ -105,24 +120,30 @@ export function LinkPosition() {
     [normals, q],
   )
   const selectedPerson = normals.find(n => n.id === nId)
+  const accountDataValid = !CONCEPT_19_ENABLED || !!normalizeLinkAccountData(entId, structures, { structure: nodes, vCodes })
 
   const send = () => {
     if (!authorized || !entId || !vId || !nId) return
     const delegations = Object.keys(sel)
       .map((id) => {
         const d = entDelegations.find((x) => x.id === id)
-        return d ? { subject: d.subject, limit: d.limit, limitAmount: d.limitAmount, validity: sel[id] } : null
+        return d ? { subject: d.subject, limit: d.limit, limitAmount: d.limitAmount, validity: sel[id], ...(CONCEPT_19_ENABLED ? { delegationId: d.id, authorizationsRequired: d.authorizationsRequired } : {}) } : null
       })
       .filter((x): x is NonNullable<typeof x> => !!x)
-    const ok = requestLink(entId, vId, nId, {
+    let ok = false
+    try { ok = requestLink(entId, vId, nId, {
       validity: linkValidity,
       delegations: delegations.length ? delegations : undefined,
-    })
+      ...(CONCEPT_19_ENABLED ? { structure: nodes, vCodes } : {}),
+    }) } catch {
+      setMsg({ tone: 'err', text: L('We couldn’t save the link request. Your entries are kept so you can try again.', 'تعذّر حفظ طلب الربط. تم الاحتفاظ بمدخلاتك لتتمكن من المحاولة مجددًا.') })
+      return
+    }
     if (ok) {
       setMsg({ tone: 'ok', text: L('Link request sent — waiting for the person to accept (from their Directory).', 'تم إرسال طلب الربط — بانتظار قبول الشخص (من الدليل).') })
       setNId('')
     } else {
-      setMsg({ tone: 'err', text: L('This person is already linked or has a pending request on this entity.', 'هذا الشخص مرتبط بالفعل أو لديه طلب معلّق على هذا الكيان.') })
+      setMsg({ tone: 'err', text: L('The request could not be sent. Check the selected organization, person and account fields; this person may already be linked or have a pending request.', 'تعذّر إرسال الطلب. تحقق من المؤسسة والشخص وحقول الحساب؛ فقد يكون الشخص مرتبطًا بالفعل أو لديه طلب معلّق.') })
     }
   }
 
@@ -164,7 +185,7 @@ export function LinkPosition() {
             </Select>
           </Field>
           <Field label={L('Virtual entity', 'الكيان الافتراضي')} required>
-            <Select value={vId} onChange={(e) => setVId(e.target.value)} disabled={!entId}>
+            <Select value={vId} onChange={(e) => { setVId(e.target.value); setMsg(null) }} disabled={!entId}>
               <option value="">—</option>
               {entVirtuals.map((v) => (
                 <option key={v.id} value={v.id}>{v.positionName}</option>
@@ -193,7 +214,7 @@ export function LinkPosition() {
                   key={n.id}
                   type="button"
                   aria-pressed={sel}
-                  onClick={() => setNId(n.id)}
+                  onClick={() => { setNId(n.id); setMsg(null) }}
                   className={cx(
                     'flex w-full items-center gap-2.5 rounded-2xl border p-2.5 text-start transition',
                     sel ? 'border-gate-400 bg-gate-50' : 'border-slate-100 bg-white hover:bg-slate-50',
@@ -254,12 +275,37 @@ export function LinkPosition() {
             )}
           </div>
 
-          <Button full disabled={!entId || !vId || !nId} onClick={send}>
+          {CONCEPT_19_ENABLED && <section className="min-w-0 space-y-4 border-t border-slate-100 pt-4" aria-label={L('Virtual account master data', 'البيانات الأساسية للحساب الافتراضي')}>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-800">{L('Virtual account master data', 'البيانات الأساسية للحساب الافتراضي')}</h2>
+              <p className="mt-1 text-xs text-slate-500">{L('These details belong to the person you are linking. All fields are optional.', 'تخص هذه التفاصيل الشخص الذي تربطه. جميع الحقول اختيارية.')}</p>
+            </div>
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              {LINK_STRUCTURE_KINDS.map(kind => <Field key={kind} label={bl(STRUCTURE_LABELS[kind], lang)}>
+                <Select value={nodes[kind] ?? ''} disabled={!entId} onChange={event => setNodes(current => ({ ...current, [kind]: event.target.value || undefined }))}>
+                  <option value="">{L('Not assigned', 'غير معيّن')}</option>
+                  {structures.filter(node => node.entityId === entId && node.kind === kind && node.level > 0).map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
+                </Select>
+              </Field>)}
+            </div>
+            <div className="space-y-3" data-testid="virtual-account-codes">
+              {vCodes.map(code => <div key={code.slot} className="grid min-w-0 gap-2 rounded-xl border border-slate-100 p-3 sm:grid-cols-2" data-testid={'virtual-code-' + code.slot}>
+                <Field label={L(defaultCodeTitle(code.slot) + ' title', 'عنوان كود افتراضي ' + code.slot)}>
+                  <Input value={code.title} maxLength={80} onChange={event => setVCodes(current => current.map(item => item.slot === code.slot ? { ...item, title: event.target.value } : item))} />
+                </Field>
+                <Field label={L(defaultCodeTitle(code.slot) + ' value', 'قيمة كود افتراضي ' + code.slot)}>
+                  <Input value={code.value} maxLength={500} placeholder={L('Text or number', 'نص أو رقم')} onChange={event => setVCodes(current => current.map(item => item.slot === code.slot ? { ...item, value: event.target.value } : item))} />
+                </Field>
+              </div>)}
+            </div>
+          </section>}
+
+          <Button full disabled={!entId || !vId || !nId || !accountDataValid} onClick={send}>
             <Link2 size={16} className="me-1.5" /> {L('Send link request', 'إرسال طلب الربط')}
           </Button>
 
           {msg && (
-            <div className={cx('rounded-2xl px-3 py-2 text-xs font-medium', msg.tone === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600')}>
+            <div role={msg.tone === 'err' ? 'alert' : 'status'} className={cx('rounded-2xl px-3 py-2 text-xs font-medium', msg.tone === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600')}>
               {msg.text}
             </div>
           )}

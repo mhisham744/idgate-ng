@@ -1,4 +1,5 @@
 import { QUICK_ACCESS_ITEMS } from '@/data/quickAccess'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
 import type { QuickAccessItem } from '@/data/quickAccess'
 import type { ActorRef, LegalEntity, PermissionSet, TransactionKey, VirtualCharacter } from '@/types'
 
@@ -39,6 +40,7 @@ export function quickAccessAvailable(item: QuickAccessItem, context: QuickAccess
     if (!role || role.status !== 'active' || (link ? link.status !== 'active' : role.linkedNormalId !== context.normalId)) return false
   }
   switch (item.id) {
+    case 'note-store': return CONCEPT_19_ENABLED
     case 'create-vacancy': return !personal && context.can('tool.createVacancy')
     case 'register-organization': return personal && context.can('settings.registerOrganization')
     case 'link-request': return !personal && context.can('admin.createLinkRequest')

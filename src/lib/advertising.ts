@@ -2,6 +2,8 @@ import type { ActorRef, Group, NormalCharacter, StructureNode, VirtualCharacter 
 import type { AdvertisingCriteria, AdvertisingInput, AdvertisingMedia, AnyChoice } from '@/types/advertising'
 import type { RecruitmentContext } from '@/lib/recruitment'
 import { ageFromDate, directoryActors, profileSectionVisible, RECRUITMENT_COUNTRIES, RECRUITMENT_LANGUAGES } from '@/lib/recruitment'
+import { effectiveLinkStructure } from '@/lib/linkAccountData'
+import { directoryAdminClass } from '@/lib/relationDirectory'
 import { actorKey } from '@/lib/identity'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 
@@ -77,6 +79,7 @@ function activeHosts(role: VirtualCharacter, context: RecruitmentContext): Norma
 export function allowedDirectoryGroups(context: AdvertisingAudienceContext): Set<string> {
   const active = context.active
   if (!active) return new Set()
+  if (active.kind === 'virtual' && directoryAdminClass(context.virtuals.find(item => item.id === active.virtualId))) return new Set()
   const key = actorKey(active), result = new Set<string>()
   for (const group of context.groups) {
     if ((active.kind === 'virtual' ? group.ownerVirtualId === active.virtualId : group.ownerNormalId === active.normalId) ||
@@ -84,7 +87,7 @@ export function allowedDirectoryGroups(context: AdvertisingAudienceContext): Set
   }
   if (active.kind === 'virtual') {
     const role = context.virtuals.find(item => item.id === active.virtualId)
-    for (const ownId of Object.values(role?.structure ?? {})) {
+    for (const ownId of Object.values(role ? effectiveLinkStructure(role, active.hostNormalId ?? context.normalId) : {})) {
       const own = context.structures.find(item => item.id === ownId)
       if (!own) continue
       result.add('node:' + own.id)

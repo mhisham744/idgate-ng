@@ -6,6 +6,8 @@ import { ORG_TYPE_LABELS, LEGAL_TYPE_LABELS, INDUSTRY_LABELS, STRUCTURE_LABELS }
 import { sameActor, actorKey } from '@/lib/identity'
 import { ActorLine, useResolveActor } from '@/components/identity'
 import { useDirectory } from '@/lib/userScope'
+import { directoryAdminClass } from '@/lib/relationDirectory'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
 import { GroupMembersSheet } from '@/components/GroupMembers'
 import type { ActorRef, Group, StructureKind } from '@/types'
 import { Avatar, Badge, Button, Card, Chip, EmptyState, Input } from '@/ui/primitives'
@@ -42,10 +44,15 @@ export function Directory() {
   const removeFollower = useStore((s) => s.removeFollower)
 
   const isVirtual = active?.kind === 'virtual'
+  const restricted = active?.kind === 'virtual' && !!directoryAdminClass(virtuals.find(role => role.id === active.virtualId))
   const [seg, setSeg] = useState<Seg>('orgs')
   const [q, setQ] = useState('')
   const [membersOf, setMembersOf] = useState<Group | null>(null)
   const [followFailed, setFollowFailed] = useState(false)
+  const [linkFailed, setLinkFailed] = useState(false)
+  const respondToLink = (id: string, status: 'accepted' | 'rejected') => {
+    try { setLinkFailed(!respondLinkRequest(id, status)) } catch { setLinkFailed(true) }
+  }
   const changeFollow = (action: () => void) => {
     setFollowFailed(false)
     try { action() } catch { setFollowFailed(true) }
@@ -56,7 +63,7 @@ export function Directory() {
   const incomingContacts = active
     ? contactRequests.filter((c) => c.status === 'pending' && sameActor(c.to, active as ActorRef))
     : []
-  const incomingLinks = linkRequests.filter((l) => l.status === 'pending' && l.targetNormalId === normalId)
+  const incomingLinks = !CONCEPT_19_ENABLED || active?.kind === 'normal' ? linkRequests.filter((l) => l.status === 'pending' && l.targetNormalId === normalId) : []
 
   const orgs = dir.orgs.filter((e) => !query || e.commercialName.toLowerCase().includes(query) || e.formalName.toLowerCase().includes(query))
   const people = dir.people.filter((r) => !query || resolve(r).displayName.toLowerCase().includes(query))
@@ -68,7 +75,9 @@ export function Directory() {
   const followers = followerIds.filter((id) => !query || nameOf(id).toLowerCase().includes(query))
   const followed = followedIds.filter((id) => !query || nameOf(id).toLowerCase().includes(query))
 
-  const tabs: { key: Seg; label: string; count: number }[] = [
+  const tabs: { key: Seg; label: string; count: number }[] = restricted ? [
+    { key: 'people', label: L('People', 'الأشخاص'), count: dir.people.length },
+  ] : [
     { key: 'orgs', label: L('Organizations', 'المؤسسات'), count: dir.orgs.length },
     { key: 'people', label: L('People', 'الأشخاص'), count: dir.people.length },
     { key: 'groups', label: t('groups'), count: dir.groups.length },
@@ -80,7 +89,7 @@ export function Directory() {
   ]
   // Fall back to the first tab if the current segment isn't available (e.g. after
   // switching from a virtual to a normal account, where the structure tabs disappear).
-  const activeSeg: Seg = tabs.some((tb) => tb.key === seg) ? seg : 'orgs'
+  const activeSeg: Seg = tabs.some((tb) => tb.key === seg) ? seg : tabs[0].key
   const selectedTab = tabs.find((tb) => tb.key === activeSeg)!
   const structureNodes = STRUCTURE_KINDS.includes(activeSeg as StructureKind)
     ? dir.structureNodes[activeSeg as StructureKind].filter((n) => !query || n.name.toLowerCase().includes(query))
@@ -93,7 +102,7 @@ export function Directory() {
       <header className="resource-heading">
         <div>
           <h1>{t('directory')}</h1>
-          <p>{L('People, organizations and groups connected to your active identity.', 'الأشخاص والمؤسسات والمجموعات المتصلة بهويتك الحالية.')}</p>
+          <p>{restricted ? L('Administrators available to this account.', 'المسؤولون المتاحون لهذا الحساب.') : L('People, organizations and groups connected to your active identity.', 'الأشخاص والمؤسسات والمجموعات المتصلة بهويتك الحالية.')}</p>
         </div>
         <div className="resource-context">
           <Users size={16} aria-hidden />
@@ -101,6 +110,7 @@ export function Directory() {
         </div>
       </header>
       {followFailed && (activeSeg === 'followers' || activeSeg === 'followed') && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{L('We couldn’t save this change on your device. Please try again.', 'تعذّر حفظ هذا التغيير على جهازك. يُرجى المحاولة مرة أخرى.')}</p>}
+      {linkFailed && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{L('This link request could not be saved. Check that it is still pending and try again.', 'تعذّر حفظ طلب الربط. تأكد من أنه لا يزال قيد الانتظار وحاول مرة أخرى.')}</p>}
 
       {/* incoming requests */}
       {(incomingContacts.length > 0 || incomingLinks.length > 0) && (
@@ -122,10 +132,10 @@ export function Directory() {
                     <div className="resource-item-detail">{e?.commercialName}</div>
                   </div>
                   <div className="resource-request-actions">
-                    <Button size="sm" onClick={() => respondLinkRequest(l.id, 'accepted')}>
+                    <Button size="sm" onClick={() => respondToLink(l.id, 'accepted')}>
                       <Check size={13} /> {t('accept')}
                     </Button>
-                    <Button size="sm" variant="subtle" onClick={() => respondLinkRequest(l.id, 'rejected')}>
+                    <Button size="sm" variant="subtle" onClick={() => respondToLink(l.id, 'rejected')}>
                       <X size={13} /> {t('reject')}
                     </Button>
                   </div>
@@ -153,7 +163,7 @@ export function Directory() {
 
       {/* tabs + search */}
       <div className="resource-browse-controls">
-        <div className="resource-tabs resource-tabs-three" role="group" aria-label={t('directory')}>
+        <div className={restricted ? 'resource-tabs resource-tabs-one' : 'resource-tabs resource-tabs-three'} role="group" aria-label={t('directory')}>
           {tabs.slice(0, 3).map((tb) => (
             <Chip key={tb.key} active={activeSeg === tb.key} onClick={() => setSeg(tb.key)}>
               <span>{tb.label}</span><span className="resource-tab-count">{tb.count}</span>
@@ -169,7 +179,7 @@ export function Directory() {
             ))}
           </div>
         )}
-        {isVirtual && (
+        {isVirtual && !restricted && (
           <div className="resource-tabs resource-tabs-structures" role="group" aria-label={L('Communication structures', 'هياكل الاتصال')}>
             {tabs.slice(3).map((tb) => (
               <Chip key={tb.key} active={activeSeg === tb.key} onClick={() => setSeg(tb.key)}>

@@ -5,7 +5,7 @@ export const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) 
 export function mergeWorld(base: SharedWorld, local: SharedWorld, remote: SharedWorld): { data: SharedWorld; conflicts: string[] } {
   // Older snapshots can omit additive collections. Omission has no opinion;
   // an explicit [] still expresses deletion. Normalize before equality shortcuts.
-  for (const key of ['idgatePasses', 'followHistory']) {
+  for (const key of ['idgatePasses', 'followHistory', 'storedNotes']) {
     if ((base[key] === undefined || Array.isArray(base[key])) &&
       [base, local, remote].some(world => Array.isArray(world[key]))) {
       const baseline = base[key] ?? []

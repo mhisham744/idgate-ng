@@ -1,4 +1,5 @@
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
+import { LinkAccountDataView } from '@/components/LinkAccountData'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -692,6 +693,7 @@ export function PersonalMasterData() {
                         <span>{L('Connected', 'ارتبط')}: <span dir="ltr">{formatDate(link.connectedAt ?? v.createdAt, lang)}</span></span>
                         <span>{L('Disconnected', 'انفصل')}: <span dir="ltr">{isActive ? L('Present', 'حتى الآن') : link.disconnectedAt ? formatDate(link.disconnectedAt, lang) : '—'}</span></span>
                       </div>
+                      <LinkAccountDataView role={v} normalId={me.id} />
                       {dels.length > 0 && (
                         <div className="mt-1.5 space-y-1 border-t border-slate-200/60 pt-1.5">
                           {dels.map((d, i) => (

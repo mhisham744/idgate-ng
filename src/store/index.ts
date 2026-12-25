@@ -1,5 +1,9 @@
 import { closeFollowWindows } from '@/lib/followHistory'
+import { createStoredNoteActions, type StoredNoteActions } from '@/store/storedNotes'
+import { relationDirectoryAllows } from '@/lib/relationDirectory'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
+import { activeLinkStructures, normalizeLinkAccountData } from '@/lib/linkAccountData'
 import { readPersonPresence, readActorPresence } from '@/lib/presence'
 import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { createAnnouncementActions, type AnnouncementActions } from '@/store/announcement'
@@ -50,6 +54,7 @@ import { buildSeed } from '@/data/seed'
 import type { AppData } from '@/data/seed'
 import { actorKey, colorFor, mergedPermission, uid } from '@/lib/identity'
 import { canManageEntity } from '@/lib/authorization'
+import { canUseOrganizationArea } from '@/lib/organizationAreas'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
 import { activeAuthorizedRole } from '@/lib/roleAccess'
 import { IDGATE_NOTE_TYPES, idgateNoteRecipients, idgateNoteTypeLabel } from '@/lib/idgateNotes'
@@ -135,7 +140,7 @@ export interface NewNormalInput {
   verification: import('@/types').VerificationInfo
 }
 
-interface State extends AppData, IdGatePassActions, AdvertisingActions, AnnouncementActions {
+interface State extends AppData, IdGatePassActions, AdvertisingActions, AnnouncementActions, StoredNoteActions {
   idgatePasses: IdGatePass[]
   /** Local-only revision paired with this persisted snapshot; never shared. */
   _localSyncBaseRev?: number
@@ -391,8 +396,8 @@ interface State extends AppData, IdGatePassActions, AdvertisingActions, Announce
   disconnectContact: (other: ActorRef, note?: { subject: string; body: string }) => void
   createLinkRequest: (entityId: string, virtualId: string, targetNormalId: string) => void
   /** Rich link request: adds a 'waiting' link + a pending LinkRequest. Returns false if a duplicate (same entity/virtual/person already waiting or active). */
-  requestLink: (entityId: string, virtualId: string, targetNormalId: string, opts?: { validity?: Validity; delegation?: VirtualLink['delegation']; delegations?: VirtualLink['delegations'] }) => boolean
-  respondLinkRequest: (id: string, status: 'accepted' | 'rejected') => void
+  requestLink: (entityId: string, virtualId: string, targetNormalId: string, opts?: { validity?: Validity; delegation?: VirtualLink['delegation']; delegations?: VirtualLink['delegations']; structure?: VirtualLink['structure']; vCodes?: VirtualLink['vCodes'] }) => boolean
+  respondLinkRequest: (id: string, status: 'accepted' | 'rejected') => boolean
   /** Set one person's link status on a virtual entity (active/rejected/unlinked/blocked). */
   setLinkStatus: (virtualId: string, normalId: string, status: VirtualLink['status']) => void
   /** Edit the delegation granted to one person on a virtual entity. */
@@ -586,7 +591,7 @@ export function normalizeData<T extends Record<string, any>>(data: T): T {
       recipients: note.recipients?.map((recipient) => isNotResponded(recipient) ? { ...recipient, notResponded: true } : recipient),
     }))
   }
-  return CONCEPT_17_ENABLED ? applyAccountExpiry(data).world : data
+  return CONCEPT_17_ENABLED ? applyAccountExpiry(data, Date.now(), { englishOnly: CONCEPT_19_ENABLED }).world : data
 }
 
 export const useStore = create<State>()(
@@ -597,6 +602,7 @@ export const useStore = create<State>()(
       ...createIdGatePassActions(set, get),
       ...createAdvertisingActions(set, get),
       ...createAnnouncementActions(set, get),
+      ...createStoredNoteActions(set, get),
       delegationShares: [],
       normalId: null,
       active: null,
@@ -684,6 +690,7 @@ export const useStore = create<State>()(
         return get().entity(v.entityId)?.communicationAreaId
       },
       canCommunicate: (a, b) => {
+        if (!relationDirectoryAllows(get(), a, b)) return false
         // Personal (natural-person) accounts are universally reachable.
         if (a.kind === 'normal' || b.kind === 'normal') return true
         const aArea = get().areaOf(a)
@@ -746,10 +753,12 @@ export const useStore = create<State>()(
             for (const v of s.virtuals) {
               if (v.entityId !== g.entityId || v.status !== 'active') continue
               if (posNames.length && !posNames.includes(v.positionName)) continue
-              if (cov.corporate && !(v.structure.corporate && cov.corporate.has(v.structure.corporate))) continue
-              if (cov.relation && !(v.structure.relation && cov.relation.has(v.structure.relation))) continue
-              if (cov.organization && !(v.structure.organization && cov.organization.has(v.structure.organization))) continue
-              if (cov.geographical && !(v.structure.geographical && cov.geographical.has(v.structure.geographical))) continue
+              const assignments = CONCEPT_19_ENABLED ? activeLinkStructures(v).map(item => item.structure) : [v.structure]
+              if (!assignments.some(structure =>
+                (!cov.corporate || !!structure.corporate && cov.corporate.has(structure.corporate)) &&
+                (!cov.relation || !!structure.relation && cov.relation.has(structure.relation)) &&
+                (!cov.organization || !!structure.organization && cov.organization.has(structure.organization)) &&
+                (!cov.geographical || !!structure.geographical && cov.geographical.has(structure.geographical)))) continue
               push({ kind: 'virtual', virtualId: v.id })
             }
           }
@@ -770,12 +779,16 @@ export const useStore = create<State>()(
       },
       nodeRecipients: (nodeId) => {
         const s = get()
+        const node = s.structures.find(item => item.id === nodeId)
+        if (CONCEPT_19_ENABLED && !node) return []
         const cov = descendantSet(s.structures, nodeId)
         const seen = new Set<string>()
         const out: ActorRef[] = []
         for (const v of s.virtuals) {
           if (v.status !== 'active') continue
-          const slots = [v.structure.corporate, v.structure.relation, v.structure.organization, v.structure.geographical]
+          if (CONCEPT_19_ENABLED && v.entityId !== node?.entityId) continue
+          const assignments = CONCEPT_19_ENABLED ? activeLinkStructures(v).map(item => item.structure) : [v.structure]
+          const slots = assignments.flatMap(structure => CONCEPT_19_ENABLED && node ? [structure[node.kind]] : Object.values(structure))
           if (slots.some((id) => id && cov.has(id))) {
             const k = `v:${v.id}`
             if (!seen.has(k)) {
@@ -1682,7 +1695,7 @@ export const useStore = create<State>()(
       sweepDeadlines: () => {
         const now = Date.now()
         if (CONCEPT_17_ENABLED) {
-          const state = get(), result = applyAccountExpiry(state, now)
+          const state = get(), result = applyAccountExpiry(state, now, { englishOnly: CONCEPT_19_ENABLED })
           if (result.changed) {
             const next = result.world
             const active = next.active?.kind === 'virtual' && next.normalId && !next.virtuals.some(role => role.id === (next.active as Extract<ActorRef, { kind: 'virtual' }>).virtualId && role.status === 'active' && (role.links ? role.links.some(link => link.normalId === next.normalId && link.status === 'active') : role.linkedNormalId === next.normalId))
@@ -1928,17 +1941,22 @@ export const useStore = create<State>()(
         if (get().active?.kind !== 'virtual' || !get().can('admin.createLinkRequest')) return false
         const v = get().virtual(virtualId)
         if (!v) return false
+        if (CONCEPT_19_ENABLED && (v.entityId !== entityId || v.status === 'blocked' || !canManageEntity(get(), entityId, 'admin.createLinkRequest') || !get().normals.some(person => person.id === targetNormalId))) return false
+        const accountData = CONCEPT_19_ENABLED ? normalizeLinkAccountData(entityId, get().structures, opts) : undefined
+        if (CONCEPT_19_ENABLED && !accountData) return false
         // Dedup: same person already waiting, active, or blocked on this virtual
         // (blocked must be explicitly Unblocked, not silently overwritten by a re-request).
-        const existing = (v.links ?? []).find((l) => l.normalId === targetNormalId)
+        const currentLinks: VirtualLink[] = v.links ?? (CONCEPT_19_ENABLED && v.linkedNormalId ? [{ normalId: v.linkedNormalId, status: v.status, connectedAt: v.connectedAt, disconnectedAt: v.disconnectedAt }] : [])
+        const existing = currentLinks.find((l) => l.normalId === targetNormalId)
         if (existing && (existing.status === 'waiting' || existing.status === 'active' || existing.status === 'blocked')) return false
         const link: VirtualLink = {
           normalId: targetNormalId,
           status: 'waiting',
           validity: opts?.validity,
           delegations: opts?.delegations ?? (opts?.delegation ? [opts.delegation] : undefined),
+          ...(accountData ?? {}),
         }
-        const nextLinks = [...(v.links ?? []).filter((l) => l.normalId !== targetNormalId), link]
+        const nextLinks = [...currentLinks.filter((l) => l.normalId !== targetNormalId), link]
         const lr: LinkRequest = {
           id: uid('lr'),
           entityId,
@@ -1948,53 +1966,71 @@ export const useStore = create<State>()(
           status: 'pending',
           createdAt: new Date().toISOString(),
         }
-        set((s) => ({
-          virtuals: s.virtuals.map((x) => (x.id === virtualId ? syncMirror(x, nextLinks) : x)),
-          linkRequests: [lr, ...s.linkRequests],
-        }))
+        const before = get()
+        try { set({
+          virtuals: before.virtuals.map((x) => (x.id === virtualId ? syncMirror(x, nextLinks) : x)),
+          linkRequests: [lr, ...before.linkRequests],
+        }) } catch (error) {
+          if (!CONCEPT_19_ENABLED) throw error
+          try { set({ virtuals: before.virtuals, linkRequests: before.linkRequests }) } catch {}
+          throw new Error('link-request-save-failed')
+        }
         return true
       },
       respondLinkRequest: (id, status) => {
         const lr = get().linkRequests.find((l) => l.id === id)
-        if (!lr) return
+        if (!lr) return false
+        const before = get(), active = before.active
+        if (CONCEPT_19_ENABLED) {
+          if (lr.status !== 'pending' || before.normalId !== lr.targetNormalId || active?.kind !== 'normal' || active.normalId !== lr.targetNormalId || !['accepted', 'rejected'].includes(status)) return false
+          const role = before.virtual(lr.virtualId), link = role?.links?.find(item => item.normalId === lr.targetNormalId)
+          if (status === 'accepted' && (!role || role.entityId !== lr.entityId || role.status === 'blocked' || (link && link.status !== 'waiting') || (link?.structure !== undefined && !normalizeLinkAccountData(role.entityId, before.structures, link)))) return false
+        }
         const now = new Date().toISOString()
-        set((s) => ({
-          virtuals: s.virtuals.map((v) => {
-            if (v.id !== lr.virtualId) return v
-            const cur = v.links ?? []
-            const has = cur.some((l) => l.normalId === lr.targetNormalId)
-            let links = cur.map((l) =>
-              l.normalId === lr.targetNormalId
-                ? { ...l, status: status === 'accepted' ? ('active' as const) : ('rejected' as const), connectedAt: status === 'accepted' ? now : l.connectedAt }
-                : l,
+        try {
+          set((s) => ({
+            virtuals: s.virtuals.map((v) => {
+              if (v.id !== lr.virtualId) return v
+              const cur = v.links ?? []
+              const has = cur.some((l) => l.normalId === lr.targetNormalId)
+              let links = cur.map((l) =>
+                l.normalId === lr.targetNormalId
+                  ? { ...l, status: status === 'accepted' ? ('active' as const) : ('rejected' as const), connectedAt: status === 'accepted' ? now : l.connectedAt }
+                  : l,
+              )
+              // No links[] entry (e.g. a request migrated from v4) — establish it on accept.
+              if (status === 'accepted' && !has) links = [...links, { normalId: lr.targetNormalId, status: 'active', connectedAt: now }]
+              return syncMirror(v, links)
+            }),
+            linkRequests: s.linkRequests.map((l) => (l.id === id ? { ...l, status } : l)),
+          }))
+          // A rejection notifies the entity's admins (the link request's originators).
+          if (status === 'rejected') {
+            const ent = get().entity(lr.entityId)
+            const v = get().virtual(lr.virtualId)
+            const person = get().normals.find((n) => n.id === lr.targetNormalId)
+            const adminIds = Array.from(new Set([ent?.adminNormalId, ent?.managingDirectorNormalId])).filter(
+              (x): x is string => !!x && x !== lr.targetNormalId,
             )
-            // No links[] entry (e.g. a request migrated from v4) — establish it on accept.
-            if (status === 'accepted' && !has) links = [...links, { normalId: lr.targetNormalId, status: 'active', connectedAt: now }]
-            return syncMirror(v, links)
-          }),
-          linkRequests: s.linkRequests.map((l) => (l.id === id ? { ...l, status } : l)),
-        }))
-        // A rejection notifies the entity's admins (the link request's originators).
-        if (status === 'rejected') {
-          const ent = get().entity(lr.entityId)
-          const v = get().virtual(lr.virtualId)
-          const person = get().normals.find((n) => n.id === lr.targetNormalId)
-          const adminIds = Array.from(new Set([ent?.adminNormalId, ent?.managingDirectorNormalId])).filter(
-            (x): x is string => !!x && x !== lr.targetNormalId,
-          )
-          if (adminIds.length) {
-            const to = adminIds.map((nid) => ({ kind: 'normal', normalId: nid }) as ActorRef)
-            const from: ActorRef = { kind: 'normal', normalId: lr.targetNormalId }
-            get().sendSystemMessage(
-              from,
-              to,
-              L2('Link request rejected', 'رفض طلب الربط'),
-              L2(
-                `Your link request for ${v?.positionName ?? ''} at ${ent?.commercialName ?? ''} was rejected by ${person?.fullName ?? ''}. This is an automated no-reply notice.`,
-                `تم رفض طلب ربط الوظيفة ${v?.positionName ?? ''} في ${ent?.commercialName ?? ''} من قبل ${person?.fullName ?? ''}. هذا إشعار آلي بلا رد.`,
-              ),
-            )
+            if (adminIds.length) {
+              const to = adminIds.map((nid) => ({ kind: 'normal', normalId: nid }) as ActorRef)
+              const from: ActorRef = { kind: 'normal', normalId: lr.targetNormalId }
+              get().sendSystemMessage(
+                from,
+                to,
+                L2('Link request rejected', 'رفض طلب الربط'),
+                L2(
+                  `Your link request for ${v?.positionName ?? ''} at ${ent?.commercialName ?? ''} was rejected by ${person?.fullName ?? ''}. This is an automated no-reply notice.`,
+                  `تم رفض طلب ربط الوظيفة ${v?.positionName ?? ''} في ${ent?.commercialName ?? ''} من قبل ${person?.fullName ?? ''}. هذا إشعار آلي بلا رد.`,
+                ),
+              )
+            }
           }
+          return true
+        } catch (error) {
+          if (!CONCEPT_19_ENABLED) throw error
+          try { set({ virtuals: before.virtuals, linkRequests: before.linkRequests, messages: before.messages }) } catch {}
+          return false
         }
       },
       setLinkStatus: (virtualId, normalId, status) => {
@@ -2098,20 +2134,43 @@ export const useStore = create<State>()(
       // ── master data ─────────────────────────────────────────────────────────────
       registerEntity: (e) => {
         if (!get().can('settings.registerOrganization')) return ''
+        if (CONCEPT_19_ENABLED && (!canUseOrganizationArea(get(), e.communicationAreaId) ||
+          e.adminNormalId !== get().normalId || (e.managingDirectorNormalId != null && e.managingDirectorNormalId !== get().normalId))) return ''
         if (e.marketingServices !== undefined && (!CONCEPT_16_ENABLED || typeof e.marketingServices !== 'boolean')) return ''
         const id = uid('e')
         const entity: LegalEntity = { ...e, id, status: e.status ?? 'draft' }
-        set((s) => ({ entities: [...s.entities, entity] }))
+        const before = get().entities
+        try { set((s) => ({ entities: [...s.entities, entity] })) } catch (error) {
+          if (CONCEPT_19_ENABLED) { try { set({ entities: before }) } catch {} }
+          throw error
+        }
         return id
       },
       updateEntity: (id, patch) => {
+        if (CONCEPT_19_ENABLED) {
+          const current = get().entity(id), active = get().active, normalId = get().normalId
+          if (!current) return
+          const ownsDraft = current.status === 'draft' && !!normalId && active?.kind === 'normal' && active.normalId === normalId && current.adminNormalId === normalId
+          // Administrator handover belongs to draft setup, not arbitrary master-data patches.
+          if (['adminNormalId', 'managingDirectorNormalId'].some(key => Object.prototype.hasOwnProperty.call(patch, key)) &&
+            (!ownsDraft || ![patch.adminNormalId, patch.managingDirectorNormalId].every(value => value === undefined || get().normals.some(person => person.id === value)))) return
+          if (Object.prototype.hasOwnProperty.call(patch, 'communicationAreaId') && current.status === 'draft' &&
+            (!ownsDraft || !canUseOrganizationArea(get(), patch.communicationAreaId, id))) return
+          // The identifier cannot be repurposed to overwrite or impersonate another organization.
+          const { id: _id, ...editable } = patch
+          patch = editable
+        }
         if (CONCEPT_17_ENABLED) {
           const { entityCode, communicationCode, communicationAreaId, ...editable } = patch
           patch = get().entity(id)?.status === 'draft' ? { ...editable, ...(Object.prototype.hasOwnProperty.call(patch, 'communicationAreaId') ? { communicationAreaId } : {}) } : editable
         }
         if (Object.prototype.hasOwnProperty.call(patch, 'marketingServices') &&
           (!CONCEPT_16_ENABLED || typeof patch.marketingServices !== 'boolean' || !canManageEntity(get(), id, 'admin.marketingServices.edit'))) return
-        set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, ...patch } : e)) }))
+        const before = get().entities
+        try { set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, ...patch } : e)) })) } catch (error) {
+          if (CONCEPT_19_ENABLED) { try { set({ entities: before }) } catch {} }
+          throw error
+        }
       },
       discardDraftEntity: (id) => {
         const e = get().entities.find((x) => x.id === id)
@@ -2165,12 +2224,18 @@ export const useStore = create<State>()(
       removeProfile: (id) => set((s) => ({ profiles: s.profiles.filter((p) => p.id !== id) })),
       addDelegation: (d) => {
         if (!canManageEntity(get(), d.entityId, 'admin.delegation.create')) return
-        set((s) => ({ delegations: [...s.delegations, { ...d, id: uid('d') }] }))
+        const before = get()
+        try { set((s) => ({ delegations: [...s.delegations, { ...d, id: uid('d') }] })) } catch (error) {
+          if (CONCEPT_19_ENABLED) { try { set({ delegations: before.delegations }) } catch {} }
+          throw error
+        }
       },
       updateDelegation: (id, patch) => {
         const old = get().delegations.find(d => d.id === id)
         if (!old || !canManageEntity(get(), old.entityId, 'admin.delegation.edit')) return
         const next = { ...old, ...patch, id: old.id, entityId: old.entityId }
+        const before = get()
+        try {
         set(s => ({ delegations: s.delegations.map(d => d.id === id ? next : d), virtuals: s.virtuals.map(role => {
           if (role.entityId !== old.entityId) return role
           const update = (grant: NonNullable<VirtualLink['delegation']>) => {
@@ -2186,10 +2251,16 @@ export const useStore = create<State>()(
             links: role.links?.map(link => ({ ...link, delegation: link.delegation && update(link.delegation), delegations: link.delegations?.map(update) })) }
         }) }))
         get().refreshDelegationShares()
+        } catch (error) {
+          if (CONCEPT_19_ENABLED) { try { set({ delegations: before.delegations, virtuals: before.virtuals, delegationShares: before.delegationShares, messages: before.messages }) } catch {} }
+          throw error
+        }
       },
       removeDelegation: (id) => {
         const old = get().delegations.find(d => d.id === id)
         if (!old || !canManageEntity(get(), old.entityId, 'admin.delegation.edit')) return
+        const before = get()
+        try {
         set(s => ({ delegations: s.delegations.filter(d => d.id !== id), virtuals: s.virtuals.map(role => {
           if (role.entityId !== old.entityId) return role
           const keep = (grant: NonNullable<VirtualLink['delegation']>) => grant.delegationId ? grant.delegationId !== id : grant.subject !== old.subject
@@ -2199,6 +2270,10 @@ export const useStore = create<State>()(
               delegations: (link.delegations ?? (link.delegation ? [link.delegation] : [])).filter(keep) }) : link) }
         }) }))
         get().refreshDelegationShares()
+        } catch (error) {
+          if (CONCEPT_19_ENABLED) { try { set({ delegations: before.delegations, virtuals: before.virtuals, delegationShares: before.delegationShares, messages: before.messages }) } catch {} }
+          throw error
+        }
       },
       addPosition: (entityId, name) => {
         if (!canManageEntity(get(), entityId, 'admin.position.create')) return ''
@@ -2227,7 +2302,8 @@ export const useStore = create<State>()(
       },
       updateVirtual: (id, patch) => {
         if (!canManageEntity(get(), get().virtual(id)?.entityId, 'admin.virtual.edit')) return
-        if (Object.prototype.hasOwnProperty.call(patch, 'entityClass') && (!CONCEPT_16_ENABLED || !ENTITY_CLASS_OPTIONS.some(item => item.value === patch.entityClass))) return
+        if (Object.prototype.hasOwnProperty.call(patch, 'entityClass') && patch.entityClass !== get().virtual(id)?.entityClass &&
+          (!CONCEPT_16_ENABLED || !ENTITY_CLASS_OPTIONS.some(item => item.value === patch.entityClass))) return
         set((s) => ({ virtuals: s.virtuals.map((v) => (v.id === id ? { ...v, ...patch, id: v.id, entityId: v.entityId } : v)) }))
         get().refreshDelegationShares()
       },
@@ -2559,6 +2635,7 @@ export const useStore = create<State>()(
           idgatePasses: [],
           follows: [],
           followHistory: [],
+          storedNotes: [],
           normalId: null,
           active: null,
           onboarded: false,

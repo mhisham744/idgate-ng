@@ -56,7 +56,7 @@ const linksOf = (role: VirtualCharacter): VirtualLink[] => !role ? [] : Array.is
 }] : [])
 const eventId = (kind: string, ...parts: string[]) => 'account-expiry:' + kind + ':' + parts.map(encodeURIComponent).join(':')
 const actorId = (ref: ActorRef) => ref.kind === 'normal' ? 'n:' + ref.normalId : 'v:' + ref.virtualId
-const NO_REPLY = 'This is an automated no-reply notice. / هذا إشعار آلي بلا رد.'
+const NO_REPLY = 'This is an automated no-reply notice.'
 
 /** Earliest pending expiry, including overdue items, for cheap server metadata checks. */
 export function nextAccountExpiryAt(input: object): number | null {
@@ -77,7 +77,9 @@ export function nextAccountExpiryAt(input: object): number | null {
  * are deleted, no live services are used, and unrelated state keeps its identity.
  * Callers gate this feature and commit the returned world atomically using CAS.
  */
-export function applyAccountExpiry<T extends object>(input: T, now = Date.now()): { world: T; changed: boolean; nextExpiryAt: number | null } {
+export function applyAccountExpiry<T extends object>(input: T, now = Date.now(), options: { englishOnly?: boolean } = {}): { world: T; changed: boolean; nextExpiryAt: number | null } {
+  const englishOnly = options.englishOnly !== false
+  const label = (en: string, ar: string) => englishOnly ? en : en + ' / ' + ar
   const world = input as T & ExpiryWorld
   const due = nextAccountExpiryAt(world)
   if (!Number.isFinite(now) || due == null || due > now) return { world: input, changed: false, nextExpiryAt: due }
@@ -87,7 +89,7 @@ export function applyAccountExpiry<T extends object>(input: T, now = Date.now())
   const addNotice = (id: string, from: ActorRef, to: ActorRef, subject: string, body: string, at: number) => {
     if (messageIds.has(id)) return
     messageIds.add(id)
-    messages.push({ id, threadId: id, from, to: [to], subject, body: body + '\n\n' + NO_REPLY, createdAt: new Date(at).toISOString(),
+    messages.push({ id, threadId: id, from, to: [to], subject, body: body + '\n\n' + label(NO_REPLY, 'هذا إشعار آلي بلا رد.'), createdAt: new Date(at).toISOString(),
       system: true, readBy: [], savedBy: [] })
   }
   const virtuals = (world.virtuals ?? []).map(role => {
@@ -106,8 +108,8 @@ export function applyAccountExpiry<T extends object>(input: T, now = Date.now())
         expiredGrants.push({ grant, expiredAt: new Date(at).toISOString() })
         const to: ActorRef = { kind: 'virtual', virtualId: role.id, hostNormalId: link.normalId }
         addNotice(eventId('delegation', role.id, link.normalId, grant.delegationId ?? grant.subject, String(at), link.connectedAt ?? ''),
-          { kind: 'normal', normalId: link.normalId }, to, 'Delegation expired / انتهى التفويض',
-          `The delegation “${grant.subject}” has expired and was removed from ${role.positionName}.\nانتهت صلاحية التفويض وتمت إزالته من الحساب الافتراضي.\nSubject / الموضوع: ${grant.subject}\nValidity / الصلاحية: ${grant.validity?.to}\nAccount / الحساب: ${role.id}\nUser / المستخدم: ${link.normalId}`, at)
+          { kind: 'normal', normalId: link.normalId }, to, label('Delegation expired', 'انتهى التفويض'),
+          `The delegation “${grant.subject}” has expired and was removed from ${role.positionName}.${englishOnly ? '' : '\nانتهت صلاحية التفويض وتمت إزالته من الحساب الافتراضي.'}\n${label('Subject', 'الموضوع')}: ${grant.subject}\n${label('Validity', 'الصلاحية')}: ${grant.validity?.to}\n${label('Account', 'الحساب')}: ${role.id}\n${label('User', 'المستخدم')}: ${link.normalId}`, at)
         return false
       })
       if (remaining.length !== sourceGrants.length) {
@@ -126,8 +128,8 @@ export function applyAccountExpiry<T extends object>(input: T, now = Date.now())
         changed = true
         addNotice(eventId('link', role.id, link.normalId, String(at), link.connectedAt ?? ''),
           { kind: 'virtual', virtualId: role.id, hostNormalId: link.normalId }, { kind: 'normal', normalId: link.normalId },
-          'Virtual account unlinked / تم إلغاء ربط الحساب الافتراضي',
-          `The link to ${role.positionName} has expired. This virtual account has been automatically UNLINKED from your personal account.\nانتهت صلاحية الربط وتم إلغاء ربط الحساب الافتراضي بحسابك الشخصي تلقائيًا.\nAccount / الحساب: ${role.id}\nExpired at / وقت الانتهاء: ${stamp}`, at)
+          label('Virtual account unlinked', 'تم إلغاء ربط الحساب الافتراضي'),
+          `The link to ${role.positionName} has expired. This virtual account has been automatically UNLINKED from your personal account.${englishOnly ? '' : '\nانتهت صلاحية الربط وتم إلغاء ربط الحساب الافتراضي بحسابك الشخصي تلقائيًا.'}\n${label('Account', 'الحساب')}: ${role.id}\n${label('Expired at', 'وقت الانتهاء')}: ${stamp}`, at)
       }
       return next
     })
@@ -146,10 +148,10 @@ export function applyAccountExpiry<T extends object>(input: T, now = Date.now())
       (item.linkExpired || (item.grant?.delegationId && record.sourceDelegationId ? item.grant.delegationId === record.sourceDelegationId : item.grant?.subject === record.sourceSubject)))
       .sort((a, b) => a.at - b.at)[0]
     if (!event || record.status === 'unavailable' && record.sourceFingerprint === 'null') return record
-    const reason = event.linkExpired ? 'Account link expired / انتهت صلاحية ربط الحساب' : 'Delegation expired / انتهى التفويض'
+    const reason = event.linkExpired ? label('Account link expired', 'انتهت صلاحية ربط الحساب') : label('Delegation expired', 'انتهى التفويض')
     addNotice(eventId('share', record.sourceVirtualId, record.sourceNormalId, record.sourceKey, actorId(record.to), String(event.at)),
-      record.from, record.to, 'Delegation no longer valid / لم يعد التفويض ساريًا',
-      `${reason}.\nSubject / الموضوع: ${record.snapshot.subject}\nOrganization / المؤسسة: ${record.snapshot.organization}\nAccount / الحساب: ${record.snapshot.accountAddress}`, event.at)
+      record.from, record.to, label('Delegation no longer valid', 'لم يعد التفويض ساريًا'),
+      `${reason}.\n${label('Subject', 'الموضوع')}: ${record.snapshot.subject}\n${label('Organization', 'المؤسسة')}: ${record.snapshot.organization}\n${label('Account', 'الحساب')}: ${record.snapshot.accountAddress}`, event.at)
     return { ...record, status: 'unavailable' as const, sourceFingerprint: 'null',
       history: [...record.history, { at: new Date(event.at).toISOString(), reason }] }
   })

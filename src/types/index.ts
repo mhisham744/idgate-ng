@@ -377,6 +377,10 @@ export interface Validity {
 /** One person linked to a virtual entity, with their own status, window and optional delegation. */
 export interface VirtualLink {
   normalId: string
+  /** Node assignment for this linked account. Omitted preserves the legacy entity assignment; {} explicitly clears it. */
+  structure?: Partial<Record<StructureKind, string>>
+  /** Optional renamed V.Code 1–10 fields, kept with this account's master data. */
+  vCodes?: import('./linkAccountData').VirtualAccountCode[]
   status: 'waiting' | 'active' | 'rejected' | 'unlinked' | 'blocked'
   connectedAt?: string
   disconnectedAt?: string
@@ -433,6 +437,7 @@ export interface DelegationShareRecord {
  * granted a profile & delegation, optionally LINKED to natural persons (hosts).
  */
 export type EntityClass = 'org-admin' | 'com-admin' | 'business-admin' | 'hr-admin' | 'advance' | 'core' | 'regular'
+  | 'vendor' | 'admin-vendor' | 'customer' | 'admin-customer' | 'gov-auth' | 'admin-gov-auth' | 'other-relation' | 'admin-other-relation'
 
 export interface VirtualCharacter {
   id: string

@@ -20,15 +20,17 @@ export const REDIS_REV_KEY = 'idgate:shared:rev'
 export const REDIS_EXPIRY_KEY = 'idgate:shared:expiry'
 const PREFIX = 'gzip:'
 const MAX_REV = Number.MAX_SAFE_INTEGER
-type ExpiryOptions = { now?: () => number; expiryEnabled?: boolean | (() => boolean) }
+type ExpiryOptions = { now?: () => number; expiryEnabled?: boolean | (() => boolean); englishOnly?: boolean }
 type ExpiryMetadata = { rev: number; checked: boolean; nextExpiryAt: number | null }
 const expiryEnabled = (options: ExpiryOptions) => typeof options.expiryEnabled === 'function' ? options.expiryEnabled() :
   options.expiryEnabled ?? (process.env.VITE_CONCEPT_17_ENABLED !== 'false' && process.env.IDGATE_CONCEPT_17_ENABLED !== 'false')
 const expiryClock = (options: ExpiryOptions) => (options.now ?? Date.now)()
+const expiryLanguage = (options: ExpiryOptions) => ({ englishOnly: options.englishOnly ??
+  (process.env.VITE_CONCEPT_19_ENABLED !== 'false' && process.env.IDGATE_CONCEPT_19_ENABLED !== 'false') })
 
 function prepareExpiry(data: World | null, options: ExpiryOptions) {
   if (!expiryEnabled(options)) return { data, checked: false, nextExpiryAt: null }
-  const result = data ? applyAccountExpiry(data, expiryClock(options)) : null
+  const result = data ? applyAccountExpiry(data, expiryClock(options), expiryLanguage(options)) : null
   return { data: result?.world ?? null, checked: true, nextExpiryAt: result?.nextExpiryAt ?? null }
 }
 
@@ -42,7 +44,7 @@ function withExpiry(store: SharedStateStore, metadata: () => Promise<ExpiryMetad
       if (meta.rev === 0 || meta.checked && (meta.nextExpiryAt == null || meta.nextExpiryAt > expiryClock(options))) return meta.rev
       const snapshot = await store.snapshot()
       if (!snapshot.rev) return 0
-      const result = snapshot.data ? applyAccountExpiry(snapshot.data, expiryClock(options)) : null
+      const result = snapshot.data ? applyAccountExpiry(snapshot.data, expiryClock(options), expiryLanguage(options)) : null
       if (result?.changed) {
         const revision = await store.compareAndSwap(snapshot.rev, result.world)
         if (revision != null) return revision

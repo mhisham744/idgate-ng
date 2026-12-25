@@ -1,5 +1,7 @@
 import { followsPost } from '@/lib/followHistory'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
+import { directoryAdminClass, relationDirectoryAllows } from '@/lib/relationDirectory'
+import { effectiveLinkStructure } from '@/lib/linkAccountData'
 import { useMemo } from 'react'
 import { useStore } from '@/store'
 import { actorKey } from '@/lib/identity'
@@ -200,7 +202,7 @@ export interface Directory {
 /** `as` = view the directory as this identity (e.g. the composer's From), default the active account. */
 export function useDirectory(as?: ActorRef | null): Directory {
   const storeActive = useStore((s) => s.active)
-  const active = as ?? storeActive
+  const active: ActorRef | null = as ?? storeActive
   const normalId = useStore((s) => s.normalId)
   const entities = useStore((s) => s.entities)
   const virtuals = useStore((s) => s.virtuals)
@@ -221,6 +223,7 @@ export function useDirectory(as?: ActorRef | null): Directory {
     const people: ActorRef[] = []
     const peopleOrigin = new Map<string, 'auto' | 'manual'>()
     const add = (r: ActorRef, origin: 'auto' | 'manual') => {
+      if (!relationDirectoryAllows({ virtuals, entities }, active, r)) return
       const k = actorKey(r)
       if (k === meKey) return
       if (!peopleOrigin.has(k)) {
@@ -280,7 +283,7 @@ export function useDirectory(as?: ActorRef | null): Directory {
       const v = virtual(active.virtualId)
       if (v) {
         for (const kind of STRUCTURE_KINDS) {
-          const ownId = v.structure[kind]
+          const ownId = effectiveLinkStructure(v, active.hostNormalId ?? normalId)[kind]
           if (!ownId) continue
           const own = structures.find((n) => n.id === ownId)
           if (!own) continue
@@ -290,7 +293,9 @@ export function useDirectory(as?: ActorRef | null): Directory {
       }
     }
 
-    return { orgs, people, peopleOrigin, groups: myGroups, structureNodes, peopleKeys: new Set(people.map(actorKey)) }
+    const restricted = active.kind === 'virtual' && !!directoryAdminClass(virtual(active.virtualId))
+    return { orgs: restricted ? [] : orgs, people, peopleOrigin, groups: restricted ? [] : myGroups,
+      structureNodes: restricted ? emptyStructureNodes() : structureNodes, peopleKeys: new Set(people.map(actorKey)) }
   }, [active, normalId, entities, virtuals, groups, structures, contactRequests, entity, virtual, virtualsFor, groupRecipients, areaOf])
 }
 

@@ -49,6 +49,8 @@ export interface AppData {
   follows: import('@/types').Follow[]
   /** Completed follow windows retain posts delivered before unfollow (requirement 18). */
   followHistory?: import('@/types/followHistory').FollowWindow[]
+  /** Optional additive collection; older workspaces remain unchanged until first save. */
+  storedNotes?: import('@/types/storedNotes').StoredNote[]
 }
 
 // time helpers (runtime app code — Date is fine here)

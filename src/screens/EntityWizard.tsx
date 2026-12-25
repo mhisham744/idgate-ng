@@ -18,6 +18,9 @@ import {
 } from 'lucide-react'
 import { useStore } from '@/store'
 import { CONCEPT_16_ENABLED } from '@/lib/concept16'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
+import { canUseOrganizationArea } from '@/lib/organizationAreas'
+import { canManageEntity } from '@/lib/authorization'
 import { grantedAuthorizationCount } from '@/data/authorization'
 import { useLang, bl } from '@/i18n'
 import {
@@ -34,6 +37,7 @@ import type {
   Industry,
   LegalEntity,
   LegalEntityType,
+  DelegationItem,
   OrgLevel,
   OrgType,
   PermissionSet,
@@ -76,6 +80,8 @@ export function EntityWizard() {
   const addStructureNode = useStore((s) => s.addStructureNode)
   const addProfile = useStore((s) => s.addProfile)
   const addDelegation = useStore((s) => s.addDelegation)
+  const updateDelegation = useStore((s) => s.updateDelegation)
+  const removeDelegation = useStore((s) => s.removeDelegation)
   const addPosition = useStore((s) => s.addPosition)
   const updatePosition = useStore((s) => s.updatePosition)
   const removePosition = useStore((s) => s.removePosition)
@@ -113,6 +119,7 @@ export function EntityWizard() {
   const [communicationCode] = useState(() => resumeEnt?.communicationCode ?? 'CA-' + Math.random().toString(36).slice(2, 8).toUpperCase())
   const [entityCode] = useState(() => resumeEnt?.entityCode ?? 'ENT-' + Math.random().toString(36).slice(2, 8).toUpperCase())
   const [areaId, setAreaId] = useState(resumeEnt?.communicationAreaId ?? '')
+  const [setupError, setSetupError] = useState(false)
   const [formalName, setFormalName] = useState(resumeEnt?.formalName ?? '')
   const [commercialName, setCommercialName] = useState(resumeEnt?.commercialName ?? '')
   const [searchName, setSearchName] = useState(resumeEnt?.searchName ?? '')
@@ -140,6 +147,10 @@ export function EntityWizard() {
   }, [entityId, step, adminNId, params, setParams])
 
   const ent = entityId ? entities.find((e) => e.id === entityId) : undefined
+  const ownsOpenDraft = active?.kind === 'normal' && active.normalId === normalId && (!entityId || ent?.status === 'draft' && ent.adminNormalId === normalId)
+  useEffect(() => {
+    if (CONCEPT_19_ENABLED && !ownsOpenDraft) navigate('/settings/entities', { replace: true })
+  }, [ownsOpenDraft, navigate])
 
   // derived scoped lists
   const allMyStructures = useMemo(
@@ -152,9 +163,9 @@ export function EntityWizard() {
   const myVirtuals = entityId ? virtuals.filter((v) => v.entityId === entityId) : []
   const myDelegations = entityId ? delegations.filter((d) => d.entityId === entityId) : []
 
-  // Communication areas the creator may pick: ones they created, or areas of orgs
-  // their virtual accounts already belong to.
+  // Requirement 19 uses administrator-owned personal identity; rollback keeps the prior membership rules.
   const visibleAreas = useMemo(() => {
+    if (CONCEPT_19_ENABLED) return communicationAreas.filter(area => canUseOrganizationArea({ normalId, active, communicationAreas, entities }, area.id, entityId ?? undefined))
     const myEntityIds = new Set(
       virtuals
         .filter((v) => v.linkedNormalId === normalId || (v.links ?? []).some((l) => l.normalId === normalId && l.status === 'active'))
@@ -164,7 +175,7 @@ export function EntityWizard() {
       entities.filter((e) => myEntityIds.has(e.id)).map((e) => e.communicationAreaId).filter(Boolean) as string[],
     )
     return communicationAreas.filter((a) => a.createdByNormalId === normalId || myAreaIds.has(a.id))
-  }, [communicationAreas, entities, virtuals, normalId])
+  }, [communicationAreas, entities, virtuals, normalId, active, entityId])
 
   // ── entity registration (once) + master-data sync on every later pass ────────
   function masterData() {
@@ -185,6 +196,7 @@ export function EntityWizard() {
     }
   }
   function ensureEntity(): string {
+    if (CONCEPT_19_ENABLED && !canUseOrganizationArea(useStore.getState(), areaId, entityId ?? undefined)) return ''
     if (entityId) {
       // Edits made after returning to step 1 must reach the saved draft.
       updateEntity(entityId, masterData())
@@ -199,14 +211,14 @@ export function EntityWizard() {
       adminNormalId: normalId ?? '',
       managingDirectorNormalId: normalId ?? undefined,
     })
-    setEntityId(id)
+    if (id) setEntityId(id)
     return id
   }
 
   const step2Valid =
     !!commercialName.trim() &&
     !!searchName.trim() &&
-    !!areaId &&
+    !!areaId && (!CONCEPT_19_ENABLED || visibleAreas.some(area => area.id === areaId)) &&
     !!orgLevel &&
     !!orgType &&
     !!legalType &&
@@ -215,7 +227,12 @@ export function EntityWizard() {
     !!domain.trim()
 
   function goNext() {
-    if (step === 1) ensureEntity()
+    if (step === 1) {
+      try {
+        if (!ensureEntity()) { setSetupError(true); return }
+      } catch { setSetupError(true); return }
+      setSetupError(false)
+    }
     setStep((s) => Math.min(TOTAL_STEPS, s + 1))
   }
   function goBack() {
@@ -226,6 +243,7 @@ export function EntityWizard() {
     setStep((s) => Math.max(1, s - 1))
   }
 
+  if (CONCEPT_19_ENABLED && !ownsOpenDraft) return null
   return (
     <div className="p-4 space-y-4 pb-8">
       {/* progress */}
@@ -252,6 +270,9 @@ export function EntityWizard() {
               ))}
             </Select>
           </Field>
+          {CONCEPT_19_ENABLED && <p className="text-xs leading-relaxed text-slate-500">{L('An existing area is available only to its organization administrators using their personal account. You can also use a new area you created.', 'تتاح منطقة التواصل المستخدمة لمسؤولي المؤسسات فيها من حساباتهم الشخصية فقط. ويمكنك أيضًا استخدام منطقة جديدة أنشأتها.')}</p>}
+          {CONCEPT_19_ENABLED && visibleAreas.length === 0 && <Button size="sm" variant="secondary" onClick={() => navigate('/settings/communication-areas')}>{L('Create a communication area', 'إنشاء منطقة تواصل')}</Button>}
+          {setupError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{L('The organization could not be saved. Check your communication area access and try again.', 'تعذّر حفظ المؤسسة. تحقق من صلاحيتك لمنطقة التواصل ثم حاول مرة أخرى.')}</p>}
           <Field label={L('Entity code', 'كود المؤسسة')} hint={L('auto-generated', 'يُنشأ تلقائيًا')}>
             <Input value={entityCode} readOnly dir="ltr" className="font-address" />
           </Field>
@@ -329,7 +350,7 @@ export function EntityWizard() {
       {step === 3 && <ProfilesStep L={L} entityId={entityId} profiles={myProfiles} />}
 
       {step === 4 && (
-        <DelegationStep L={L} entityId={entityId} delegations={myDelegations} addDelegation={addDelegation} />
+        <DelegationStep L={L} entityId={entityId} delegations={myDelegations} addDelegation={addDelegation} updateDelegation={updateDelegation} removeDelegation={removeDelegation} />
       )}
 
       {step === 5 && (
@@ -621,16 +642,40 @@ function DelegationStep({
   entityId,
   delegations,
   addDelegation,
+  updateDelegation,
+  removeDelegation,
 }: {
   L: (en: string, ar: string) => string
   entityId: string | null
   delegations: import('@/types').DelegationItem[]
   addDelegation: (d: Omit<import('@/types').DelegationItem, 'id'>) => void
+  updateDelegation: (id: string, patch: Partial<DelegationItem>) => void
+  removeDelegation: (id: string) => void
 }) {
+  const mayCreate = useStore(state => canManageEntity(state, entityId ?? undefined, 'admin.delegation.create'))
+  const mayEdit = useStore(state => canManageEntity(state, entityId ?? undefined, 'admin.delegation.edit'))
   const [subject, setSubject] = useState('')
   const [limit, setLimit] = useState('')
   const [authReq, setAuthReq] = useState('')
   const [delegateOthers, setDelegateOthers] = useState<'no' | 'yes'>('no')
+  const [dialog, setDialog] = useState<{ id: string; mode: 'display' | 'edit' | 'delete' } | null>(null)
+  const [editSubject, setEditSubject] = useState('')
+  const [editLimit, setEditLimit] = useState('')
+  const [editCount, setEditCount] = useState('')
+  const [editDelegate, setEditDelegate] = useState(false)
+  const [editLimitDirty, setEditLimitDirty] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const selected = delegations.find(item => item.id === dialog?.id)
+  const validNumber = (value: string, minimum: number) => !value || /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) >= minimum
+  const valid = !CONCEPT_19_ENABLED || validNumber(limit, 0) && validNumber(authReq, 1)
+  const editValid = !!editSubject.trim() && validNumber(editLimit, 0) && validNumber(editCount, 1)
+  const open = (profile: DelegationItem, mode: 'display' | 'edit' | 'delete') => {
+    setDialog({ id: profile.id, mode }); setFailed(false)
+    setEditSubject(profile.subject); setEditLimit(profile.limitAmount != null ? String(profile.limitAmount) : '')
+    setEditCount(profile.authorizationsRequired != null ? String(profile.authorizationsRequired) : '')
+    setEditDelegate(!!profile.delegateOthers); setEditLimitDirty(false)
+  }
+  useEffect(() => { if (!mayEdit || !selected) setDialog(null) }, [mayEdit, selected?.id])
   if (!entityId) return <NeedDraft L={L} />
   return (
     <Card className="p-4 space-y-3">
@@ -641,6 +686,7 @@ function DelegationStep({
       <p className="text-xs text-slate-500">
         {L('Define delegation profiles (subject + limits) to grant to virtual accounts when linking.', 'عرّف ملفات التفويض (الموضوع + الحدود) لمنحها للحسابات الافتراضية عند الربط.')}
       </p>
+      <fieldset disabled={CONCEPT_19_ENABLED && !mayCreate} className="space-y-3 disabled:opacity-60">
       <Field label={L('Subject', 'الموضوع')}>
         <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={L('Approve purchase orders', 'اعتماد أوامر الشراء')} />
       </Field>
@@ -659,16 +705,17 @@ function DelegationStep({
       <Button
         size="sm"
         variant="secondary"
-        disabled={!subject.trim()}
+        disabled={!subject.trim() || !valid || (CONCEPT_19_ENABLED && !mayCreate)}
         onClick={() => {
-          addDelegation({
+          try { addDelegation({
             entityId,
             subject: subject.trim(),
             limit: limit.trim(),
             limitAmount: limit ? Number(limit) : undefined,
             authorizationsRequired: authReq ? Number(authReq) : undefined,
             delegateOthers: delegateOthers === 'yes',
-          })
+          }) } catch { setFailed(true); return }
+          setFailed(false)
           setSubject('')
           setLimit('')
           setAuthReq('')
@@ -677,18 +724,52 @@ function DelegationStep({
       >
         <Plus size={14} /> {L('Add delegation', 'إضافة تفويض')}
       </Button>
+      {!valid && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{L('Use a valid amount and a positive whole authorization count.', 'أدخل مبلغًا صحيحًا وعدد تفويضات صحيحًا موجبًا.')}</p>}
+      </fieldset>
+      {failed && !dialog && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{L('This profile could not be saved. Please try again.', 'تعذّر حفظ هذا الملف. يرجى المحاولة مرة أخرى.')}</p>}
       {delegations.length > 0 && (
         <div className="space-y-1 pt-1">
           {delegations.map((d) => (
-            <div key={d.id} className="rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
+            <div key={d.id} className="min-w-0 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 [overflow-wrap:anywhere]" data-testid="wizard-delegation-profile">
               <span className="font-medium text-slate-700">{d.subject}</span>
               {(d.limitAmount != null || d.limit) && <span className="text-slate-400"> · {d.limitAmount != null ? d.limitAmount.toLocaleString() : d.limit}</span>}
               {d.authorizationsRequired != null && <span className="text-slate-400"> · {L('auth', 'تفويضات')}: {d.authorizationsRequired}</span>}
               {d.delegateOthers && <span className="text-slate-400"> · {L('delegable', 'قابل للتفويض')}</span>}
+              {CONCEPT_19_ENABLED && <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => open(d, 'display')}><Eye size={14} />{L('Display', 'عرض')}</Button>
+                <Button size="sm" variant="secondary" disabled={!mayEdit} onClick={() => open(d, 'edit')}><Pencil size={14} />{L('Edit', 'تعديل')}</Button>
+                <Button size="sm" variant="subtle" disabled={!mayEdit} onClick={() => open(d, 'delete')}><Trash2 size={14} />{L('Delete', 'حذف')}</Button>
+              </div>}
             </div>
           ))}
         </div>
       )}
+      {CONCEPT_19_ENABLED && selected && dialog && <Sheet open onClose={() => setDialog(null)} title={dialog.mode === 'edit' ? L('Edit delegation profile', 'تعديل ملف التفويض') : dialog.mode === 'delete' ? L('Delete delegation profile', 'حذف ملف التفويض') : L('Delegation profile details', 'تفاصيل ملف التفويض')} footer={dialog.mode !== 'display' ? <div className="flex flex-wrap gap-2">
+        <Button variant={dialog.mode === 'delete' ? 'danger' : 'primary'} disabled={!mayEdit || dialog.mode === 'edit' && !editValid} onClick={() => {
+          if (!mayEdit || dialog.mode === 'edit' && !editValid) return
+          try {
+            if (dialog.mode === 'delete') removeDelegation(selected.id)
+            else updateDelegation(selected.id, { subject: editSubject.trim(),
+              ...(editLimitDirty || selected.limitAmount != null ? { limit: editLimit, limitAmount: editLimit ? Number(editLimit) : undefined } : {}),
+              authorizationsRequired: editCount ? Number(editCount) : undefined, delegateOthers: editDelegate })
+            setDialog(null); setFailed(false)
+          } catch { setFailed(true) }
+        }}>{dialog.mode === 'delete' ? L('Delete profile', 'حذف الملف') : L('Save changes', 'حفظ التغييرات')}</Button>
+        <Button variant="secondary" onClick={() => setDialog(null)}>{L('Cancel', 'إلغاء')}</Button>
+      </div> : undefined}>
+        {dialog.mode === 'edit' ? <div className="space-y-3">
+          <Field label={L('Subject', 'الموضوع')} required><Input value={editSubject} onChange={event => setEditSubject(event.target.value)} /></Field>
+          <Field label={L('Max. amount per subject', 'أقصى مبلغ لكل موضوع')}><Input inputMode="numeric" dir="ltr" value={editLimit} onChange={event => { setEditLimit(event.target.value.replace(/[^0-9]/g, '')); setEditLimitDirty(true) }} /></Field>
+          {selected.limitAmount == null && selected.limit && !editLimitDirty && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{L('Existing limit:', 'الحد الحالي:')} {selected.limit}</p>}
+          <Field label={L('Number of authorization required', 'عدد التفويضات المطلوبة')}><Input inputMode="numeric" dir="ltr" value={editCount} onChange={event => setEditCount(event.target.value.replace(/[^0-9]/g, ''))} /></Field>
+          <Field label={L('Delegate others', 'تفويض الآخرين')}><Select value={editDelegate ? 'yes' : 'no'} onChange={event => setEditDelegate(event.target.value === 'yes')}><option value="no">{L('No', 'لا')}</option><option value="yes">{L('Yes', 'نعم')}</option></Select></Field>
+          {!editValid && <p className="text-xs text-red-600 dark:text-red-400">{L('Enter a subject, a valid amount and a positive whole authorization count.', 'أدخل موضوعًا ومبلغًا صحيحًا وعدد تفويضات صحيحًا موجبًا.')}</p>}
+        </div> : <dl className="space-y-3 [overflow-wrap:anywhere]">
+          {[[L('Subject', 'الموضوع'), selected.subject], [L('Max. amount per subject', 'أقصى مبلغ لكل موضوع'), selected.limitAmount != null ? selected.limitAmount.toLocaleString() : selected.limit || '—'], [L('Number of authorization required', 'عدد التفويضات المطلوبة'), selected.authorizationsRequired ?? '—'], [L('Delegate others', 'تفويض الآخرين'), selected.delegateOthers ? L('Yes', 'نعم') : L('No', 'لا')]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}
+        </dl>}
+        {dialog.mode === 'delete' && <p className="mt-4 text-sm text-slate-600">{L('This removes the profile and its linked delegation assignments from this organization.', 'سيؤدي هذا إلى إزالة الملف وتعيينات التفويض المرتبطة به من هذه المؤسسة.')}</p>}
+        {failed && <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">{L('This change could not be saved. Please try again.', 'تعذّر حفظ هذا التغيير. يرجى المحاولة مرة أخرى.')}</p>}
+      </Sheet>}
     </Card>
   )
 }

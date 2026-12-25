@@ -1,5 +1,6 @@
 import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
+import { CONCEPT_19_ENABLED } from '@/lib/concept19'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
@@ -248,6 +249,7 @@ export function Settings() {
           trailing={Chevron}
           onClick={() => nav('/settings/post-store')}
         />
+        {CONCEPT_19_ENABLED && <Row leading={<FileText size={20} className="text-gate-600" />} title={L('Note Store', 'مخزن الملاحظات')} trailing={Chevron} onClick={() => nav('/settings/note-store')} />}
         <Row
           leading={<Info size={20} className="text-gate-600" />}
           title={t('aboutConcept')}
