@@ -42,4 +42,23 @@ Compiled checks run in Chromium/WebKit at 1440px and 320px, covering Note Store 
 - Independent review found and resolved saved-class editing during rollback, upload/draft navigation races and a storage-limit retry edge case. A presence regression fixture was corrected to stop renewing a fixed lease when its fake clock advanced; product presence behavior was unchanged.
 - Existing class-list and Quick Access tests were updated for the eight new classes and Note Store shortcut. Their focused reruns passed in both engines, including empty shortcut defaults and English/Arabic phone layouts.
 
-Full-suite and published verification are recorded with the release below.
+## Full regression coverage
+
+The 376-case full run completed with 370 passing on the initial pass. Its six failures were the old seven-class assertion (both engines), three old 17-shortcut assertions and the clock fixture described above. Corrected targeted reruns passed: two class cases, six catalog/mobile cases and four repeated presence cases. Fourteen subsequently added cases also passed separately (12 Note Store cases and two organization-save recovery cases). Final verified browser coverage is **390 cases** across Chromium and WebKit, with no unresolved failure.
+
+Full run: /tmp/idgate-concept19-regression.log. Focused artifacts: /tmp/idgate-concept19-class-regression, /tmp/idgate-concept19-presence-regression, /tmp/idgate-concept19-note-store-chromium and /tmp/idgate-concept19-note-store-webkit. Additional handoffs record exact commands and the Quick Access reruns.
+
+## Published release
+
+- App commit: f104372. Version 1.12.0, build 1798231491948.
+- Exact tested deployment: https://idgate-pu1tnzeut-mhisham744s-projects.vercel.app.
+- Deployment ID: dpl_CQ8XuQoeySRoYCw7QiWWmYrw8iXA; production, READY; Vite build 40 seconds.
+- Public classic link: https://idgate-ng.vercel.app/.
+- Twelve hosted journeys passed on this deployment: requirement 19, requirement 18 and baseline routes/export, each in both engines at desktop/320px. Fixture API calls were intercepted.
+- Real Note Store API checks confirmed unidentified requests are rejected and an authorized HEAD for a missing file returns 404 after additive schema initialization. No live file uploads or fixture records were created.
+- The public link serves the same build ID. Matching-revision state polling returns bodyless 304; obsolete protocol returns 428. Public and file endpoints behave as expected.
+- The bounded deployment runtime-error scan returned zero records, no excluded interval and no remaining page. This is release-time verification, not continuous monitoring.
+
+The initial and pre-promotion shared snapshots are identical at revision 660. The post-promotion snapshot is revision 661, 463803 bytes, SHA256 55ef4f3b6c7e516ccee7a22067e111771ced4b8317374682a30c4851c5cd8eb8. Structural comparison found exactly one added read receipt on an existing message; every other field is unchanged. No message/note/post/link/entity record was added or replaced by release QA. The newer read receipt was preserved.
+
+Hosted artifacts: /tmp/idgate-concept19-hosted/results.json, /tmp/idgate-concept19-hosted-18/results.json and /tmp/idgate-concept19-hosted-baseline/results.json. Live checks: /tmp/idgate-concept19-live-check.json. Both private promotion checkpoints are retained under /Users/I334056/.codex/backups/idgate-ng/.

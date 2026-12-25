@@ -45,6 +45,8 @@ The pre-change read-only live snapshot is held outside the repository:
 
 Revision 660; 463791 bytes; SHA256 d45d07cd416e9d3ef6481d375ffe8992cb2628fc10d8ba0feb1b09527b070e35. Directory mode 0700 and files 0600. Take a fresh backup before restoring data; never replace newer business changes with this older snapshot just to roll back application code.
 
+Fresh pre- and post-promotion snapshots are retained in pre-concept-19-promotion and post-concept-19-promotion under that same backup root. The pre-promotion snapshot matches revision 660. The post-promotion snapshot is revision 661; its only data difference is one added read receipt on an existing message. Do not roll back that read receipt when changing the application release.
+
 ## Repeat the compiled rollback check
 
     VITE_CONCEPT_19_ENABLED=false npx vite build --outDir /tmp/idgate-concept19-off-dist
