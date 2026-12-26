@@ -318,3 +318,23 @@ test('account change on focus discards all once-only recovery secrets', async ({
   await expect(page.getByText('Another QA Account', { exact: true })).toBeVisible()
   await expect(page.getByText('qa-only-code-00001', { exact: true })).toHaveCount(0)
 })
+
+test('manual provider review keeps its result button and accepts only a refreshed server decision', async ({ page }) => {
+  const state = authenticated()
+  state.capabilities.proof = true
+  state.evidence.proof = { status: 'review_required', provider: 'Veriff', detail: 'Awaiting specialist review.' }
+  const mock = await setup(page, state)
+  const check = page.getByRole('button', { name: 'Check result', exact: true })
+  await expect(check).toBeEnabled()
+  await expect(page.getByText('Awaiting specialist review.', { exact: true })).toBeVisible()
+  mock.onAction = async body => {
+    if (body.action === 'proof-refresh') {
+      mock.status.evidence.proof = { status: 'verified', provider: 'Veriff', detail: 'Reviewed provider decision.' }
+      return { body: { ok: true, status: 'verified' } }
+    }
+  }
+  await check.click()
+  await expect(page.getByText('Reviewed provider decision.', { exact: true })).toBeVisible()
+  expect(mock.calls[0].body).toEqual({ action: 'proof-refresh' })
+  expect(mock.status.evidence.organization.status).toBe('not_connected')
+})

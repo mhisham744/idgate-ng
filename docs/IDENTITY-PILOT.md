@@ -2,7 +2,7 @@
 
 This is a reversible security pilot alongside Classic. It does **not** turn the existing shared demonstration workspace into an authenticated multi-tenant system. A pilot subject is new and opaque; choosing a Classic demo person cannot claim that subject, its passkeys or its evidence.
 
-Open **https://idgate-ng.vercel.app/#/identity** after this release is published. Classic also links here from its welcome screen and Settings → Identity assurance.
+Open **https://idgate-ng.vercel.app/#/identity**. Version 1.13.0 is published. Classic also links here from its welcome screen and Settings → Identity assurance.
 
 ## Implemented controls
 

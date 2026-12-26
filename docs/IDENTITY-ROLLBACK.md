@@ -12,6 +12,8 @@ Build with VITE_IDENTITY_ASSURANCE_ENABLED=false and deploy with IDGATE_IDENTITY
 
 Re-enable on the same hostname so passkeys retain their relying-party scope. Expired sessions require signing in again.
 
+This release adds two non-secret Vercel Production configuration values: IDGATE_IDENTITY_ENABLED=true and IDGATE_IDENTITY_ORIGIN=https://idgate-ng.vercel.app. For a feature-only rollback, explicitly change the first to false and redeploy alongside the disabled client build. Restoring v1.12.0 is unaffected by these variables because that version has no identity API.
+
 ## Restore the exact previous release
 
 From the linked idgate-ng directory:
