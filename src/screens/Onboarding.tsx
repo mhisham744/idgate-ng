@@ -5,6 +5,8 @@ import { Button, Card } from '@/ui/primitives'
 import { SignIn } from '@/screens/onboarding/SignIn'
 import { RegisterWizard } from '@/screens/onboarding/RegisterWizard'
 import { Brand } from '@/components/Brand'
+import { IDENTITY_ASSURANCE_ENABLED } from '@/lib/identityAssurance'
+import { Link } from 'react-router-dom'
 
 type Mode = 'landing' | 'signin' | 'register'
 
@@ -62,11 +64,17 @@ export function Onboarding() {
             </div>
 
             <p className="identity-entry-note">
-              {L(
+              {IDENTITY_ASSURANCE_ENABLED ? L(
+                'Classic is a demonstration workspace. Its sample verification does not establish legal identity.',
+                'Classic مساحة عمل تجريبية. التحقق التجريبي لا يثبت الهوية القانونية.',
+              ) : L(
                 'New accounts are verified with ID, liveness, and a registry check.',
                 'الحسابات الجديدة تُوثَّق بالبطاقة والحيوية والتحقق من السجل.',
               )}
             </p>
+            {IDENTITY_ASSURANCE_ENABLED && <Link to="/identity" className="mt-4 block text-sm font-semibold text-gate-700 underline underline-offset-4">
+              {L('Explore the identity assurance pilot', 'استكشف تجربة ضمان الهوية')}
+            </Link>}
           </Card>
         )}
 

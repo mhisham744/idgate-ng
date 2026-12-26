@@ -11,7 +11,7 @@ initNative()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <HashRouter>
+    <HashRouter useTransitions={false}>
       <App />
     </HashRouter>
   </React.StrictMode>,

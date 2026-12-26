@@ -1,6 +1,7 @@
 import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { CONCEPT_19_ENABLED } from '@/lib/concept19'
+import { IDENTITY_ASSURANCE_ENABLED } from '@/lib/identityAssurance'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
@@ -171,6 +172,14 @@ export function Settings() {
       </Card>
 
       {CONCEPT_16_ENABLED && active?.kind === 'virtual' && <div className="mt-4" data-testid="settings-idgate-code"><IDGateCodeCard /></div>}
+
+      {IDENTITY_ASSURANCE_ENABLED && <Card className="mt-4 overflow-hidden"><Row
+        leading={<ShieldCheck size={20} className="text-gate-600" />}
+        title={L('Identity assurance', 'ضمان الهوية')}
+        subtitle={L('Passkeys and verification · separate pilot', 'مفاتيح المرور والتحقق · تجربة منفصلة')}
+        trailing={Chevron}
+        onClick={() => nav('/identity')}
+      /></Card>}
 
       <div className="cw-section-heading cw-settings-menu-heading"><h2>{L('Workspace & connections', 'مساحة العمل والعلاقات')}</h2></div>
       {/* Navigation */}

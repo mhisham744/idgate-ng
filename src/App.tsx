@@ -1,8 +1,9 @@
 import { startPresenceClient } from '@/lib/presenceClient'
 import { CONCEPT_17_ENABLED } from '@/lib/concept17'
 import { Announcement } from '@/screens/Announcement'
-import { Navigate, Route, Routes } from 'react-router-dom'
-import { useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { lazy, Suspense, useEffect } from 'react'
+import { IDENTITY_ASSURANCE_ENABLED } from '@/lib/identityAssurance'
 import { useStore } from '@/store'
 import { useI18n } from '@/i18n'
 import { useTheme } from '@/theme'
@@ -89,7 +90,17 @@ function Shell() {
   )
 }
 
+const IdentityCenter = lazy(() => import('@/screens/IdentityCenter').then(module => ({ default: module.IdentityCenter })))
+
+/** The security pilot never mounts the shared demo store/sync lifecycle. */
 export default function App() {
+  const location = useLocation()
+  return IDENTITY_ASSURANCE_ENABLED && location.pathname === '/identity'
+    ? <Suspense fallback={<div role="status" className="p-6">Loading identity assurance…</div>}><IdentityCenter /></Suspense>
+    : <ClassicApp />
+}
+
+function ClassicApp() {
   const onboarded = useStore((s) => s.onboarded)
   const normalId = useStore((s) => s.normalId)
   const lang = useI18n((s) => s.lang)

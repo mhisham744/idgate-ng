@@ -15,6 +15,14 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.13.0 — Identity assurance pilot
+
+- Added a separate, reversible Identity Assurance experience with real WebAuthn passkeys, server sessions, fresh authentication for sensitive changes, credential management, revocation, one-time recovery codes and a restricted recovery waiting period.
+- Added consent-gated Twilio phone and Veriff document/selfie provider adapters. Unconfigured providers stay unavailable. Signed provider evidence is bound to its subject, session, integration, environment and original verification date; recovery invalidates prior assurance. No raw identity documents or biometrics enter the shared workspace.
+- Kept personal proofing, authentication and organization authority separate. Classic remains an explicitly labeled demo; existing virtual roles and sample verification do not gain real assurance. Studio is untouched.
+- Added official-source research, procurement/production prerequisites, phone-testing instructions, isolated security/provider tests, live-WebAuthn browser tests and rollback documentation. New database tables are additive.
+- Patched production dependencies, upgraded Vite/React Router and preserved synchronous Classic navigation. Added anti-framing and privacy headers. The prior source/lockfile and production release are preserved for rollback.
+
 ## v1.12.0 — Requirement 19
 
 - Organization setup supports displaying, editing and deleting delegation profiles. Existing communication areas can be reused only by personal accounts administering an organization in that area; first-use areas and existing owned drafts remain supported.
