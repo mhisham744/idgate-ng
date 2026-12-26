@@ -20,7 +20,18 @@ No private snapshots, local paths, provider configuration, recovery codes or acc
 
 The compiled page passed eight local browser journeys: Chromium and WebKit at 1440px, 390px and 320px, plus 320px with JavaScript disabled in each engine. Checks covered section navigation, internal anchors, complete research download, valid evidence downloads, zero horizontal overflow, zero browser errors, no API requests, copy-link success/fallback, removal of query/hash from copied links and print visibility. A Chromium PDF preview was generated. Application TypeScript and the production build passed; production dependency audit reported zero vulnerabilities.
 
-Detailed local artifacts are retained outside source control. Hosted publication verification is recorded in the release handoff.
+Four focused Chromium/WebKit desktop/mobile checks then verified the final section offsets, return-to-top behavior and the identity pilot footer link. The publication also passed four staged and four public-host journeys at 1440px/320px: anonymous access, working CSS/script/assets, complete source download and checksum, evidence downloads, working contents links, no horizontal overflow, no browser errors and no API requests. Four staged identity-pilot checks confirmed the original anonymous page/API behavior still works. Detailed artifacts remain outside source control.
+
+## Published release
+
+The tested deployment was promoted without rebuilding:
+
+- Application/publication source: 4668e1b; version 1.13.1; build 1798316336742.
+- Immutable deployment: https://idgate-9z8znon03-mhisham744s-projects.vercel.app.
+- Deployment ID: dpl_G2EdatFci26VUH1mJFpz1TSwAx5T.
+- Public page: https://idgate-ng.vercel.app/identity-report/.
+
+The complete 1.13.0 application regression was not rerun for this static-content release. No business API, security policy or database schema changed. Only the report build/publication and pilot footer were added.
 
 ## Rollback
 
