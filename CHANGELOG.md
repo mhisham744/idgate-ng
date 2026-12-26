@@ -15,6 +15,13 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.15.0 — Business news and a welcoming Home feed
+
+- Redesigned Business News around readable headlines, publisher attribution and compact controls, with the full digest available on demand.
+- Replaced the empty Home feed with an IDGate welcome post and working actions to start following people or writing an update.
+- Welcome content is shown only when the selected feed is empty and does not create shared records or change follow history.
+- Preserved the v1.14.0 source checkpoint and immutable production deployment for rollback; no database migration.
+
 ## v1.14.0 — Mobile mailboxes and personal Home actions
 
 - Messages and Statements share a compact mobile mailbox switcher. Folder choices open in a sheet; duplicate page headings and permanent folder grids no longer push correspondence below the fold.

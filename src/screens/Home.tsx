@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { MessageCircle, Send, ImagePlus, X, ChevronDown, LockKeyhole, UserSearch, UserPlus, UserCheck, Search } from 'lucide-react'
+import { Send, ImagePlus, X, ChevronDown, LockKeyhole, UserSearch, UserPlus, UserCheck, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
@@ -11,12 +11,13 @@ import { useMyInbox, useFeed } from '@/lib/userScope'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { PostCard } from '@/components/PostCard'
 import { BusinessNewsFeed } from '@/components/BusinessNewsFeed'
+import { WelcomeFeedPost } from '@/components/WelcomeFeedPost'
 import { QUICK_ACCESS_ITEMS } from '@/data/quickAccess'
 import type { QuickAccessItem } from '@/data/quickAccess'
 import { quickAccessAvailable } from '@/lib/quickAccess'
 import { actorKey } from '@/lib/identity'
 
-import { cx, Button, Card, Textarea, EmptyState, Sheet, Input } from '@/ui/primitives'
+import { cx, Button, Card, Textarea, Sheet, Input } from '@/ui/primitives'
 
 export function Home() {
   const { t, lang, isRtl } = useLang()
@@ -36,6 +37,7 @@ export function Home() {
   const [body, setBody] = useState('')
   const [image, setImage] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const composerRef = useRef<HTMLDivElement | null>(null)
 
   // Feed follows the unified-inbox setting: person + owned virtuals, or only the active identity.
   const visible = useFeed()
@@ -83,7 +85,7 @@ export function Home() {
 
       {/* Composer */}
       <Card className="post-card cw-feed-compose p-4 sm:p-5">
-        <div className="flex items-start gap-3">
+        <div ref={composerRef} className="flex items-start gap-3">
           {me && (
             <span className={cx('avatar-ring mt-0.5 shrink-0', me.isVirtual && 'sq')}>
               <span className="block rounded-full bg-white p-[1.5px] dark:bg-white/10">
@@ -146,23 +148,14 @@ export function Home() {
         </div>
       </Card>
 
-      {/* Business News service feed (opt-in; renders nothing when off) */}
-      <BusinessNewsFeed />
-
-      {/* Feed */}
-      {visible.length === 0 ? (
-        <EmptyState
-          icon={<MessageCircle className="w-7 h-7" />}
-          title={t('empty')}
-          subtitle={t('feed')}
-        />
-      ) : (
-        <div className="cw-post-list">
-          {visible.map((p, i) => (
-            <PostCard key={p.id} post={p} index={i} />
-          ))}
-        </div>
-      )}
+      {/* Keep the welcome in the feed before the optional news digest. */}
+      {visible.length > 0 && <BusinessNewsFeed />}
+      <div className="cw-post-list">
+        {visible.length === 0
+          ? <WelcomeFeedPost onFollow={() => setFollowOpen(true)} onWritePost={canSend ? () => composerRef.current?.querySelector('textarea')?.focus() : undefined} />
+          : visible.map((p, i) => <PostCard key={p.id} post={p} index={i} />)}
+      </div>
+      {visible.length === 0 && <BusinessNewsFeed />}
       </section>
       <FollowSearchSheet open={followOpen} onClose={() => setFollowOpen(false)} />
     </div>

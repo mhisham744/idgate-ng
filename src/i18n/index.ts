@@ -100,8 +100,8 @@ export const STRINGS: Dict = {
   newsScopeAuto: { en: 'For this identity', ar: 'حسب هذه الصفة' },
   newsScopeAll: { en: 'All business', ar: 'كل الأعمال' },
   newsUnavailable: {
-    en: 'Live news needs the hosted build — not available here.',
-    ar: 'تحتاج الأخبار المباشرة النسخة المستضافة — غير متاحة هنا.',
+    en: 'Headlines are temporarily unavailable. Try refreshing in a moment.',
+    ar: 'الأخبار غير متاحة مؤقتًا. حاول التحديث بعد قليل.',
   },
   newsEmpty: { en: 'No fresh headlines right now.', ar: 'لا توجد عناوين جديدة الآن.' },
   newsLoading: { en: 'Fetching headlines…', ar: 'جارٍ جلب العناوين…' },
