@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { idgateNoteTypeLabel } from '@/lib/idgateNotes'
 import { useEffect, useMemo, useState } from 'react'
 import '@/classic-communications.css'
@@ -19,12 +19,17 @@ import {
   Wallet,
   BadgeCheck,
   Download,
+  Inbox as InboxIcon,
+  MailOpen,
+  CalendarClock,
+  BriefcaseBusiness,
 } from 'lucide-react'
 import { useStore } from '@/store'
 import { useLang, bl } from '@/i18n'
 import { actorKey, formatDate, relativeTime, uid } from '@/lib/identity'
 import { ActorLine, useResolveActor } from '@/components/identity'
 import { ReceiptCard } from '@/components/ReceiptCard'
+import { MobileMailboxToolbar, MobileMailboxSheet, MailboxFolderButton } from '@/components/MobileMailboxToolbar'
 import { NOTE_KIND_LABELS, RATING_LABELS, RATING_ORDER, EVAL_TYPE_LABELS, ASSESSMENT_TYPE_OPTIONS, assessmentTypeLabel, PAY_METHOD_LABELS, PAY_NOW_ENABLED } from '@/data/reference'
 import type { EvalType } from '@/data/reference'
 import { useInboxScopeKeys } from '@/lib/userScope'
@@ -109,6 +114,7 @@ const FOLDERS: { key: Folder; labelKey: string }[] = [
   { key: 'freeze', labelKey: 'freeze' },
   { key: 'vacancies', labelKey: 'vacancyLog' },
 ]
+const FOLDER_ICONS: Record<Folder, typeof InboxIcon> = { inbox: InboxIcon, sent: Send, received: MailOpen, pending: CalendarClock, accepted: Check, rejected: XIcon, closed: CheckCheck, freeze: Lock, vacancies: BriefcaseBusiness }
 const STATUS_FOLDERS: Record<string, NoteStatus> = {
   pending: 'pending',
   accepted: 'accepted',
@@ -144,6 +150,7 @@ const advActive = (c: AdvCriteria) => Object.values(c).some((v) => v !== '')
 export function Notifications() {
   const { t, lang, isRtl } = useLang()
   const resolve = useResolveActor()
+  const navigate = useNavigate()
 
   const active = useStore((s) => s.active)
   const notifications = useStore((s) => s.notifications)
@@ -156,6 +163,8 @@ export function Notifications() {
   useEffect(() => { if (FOLDERS.some(f => f.key === requestedFolder)) setFolder(requestedFolder as Folder) }, [requestedFolder])
   const [advOpen, setAdvOpen] = useState(false)
   const [adv, setAdv] = useState<AdvCriteria>(EMPTY_ADV)
+  const [mailboxesOpen, setMailboxesOpen] = useState(false)
+  useEffect(() => { setMailboxesOpen(false); setAdvOpen(false) }, [active ? actorKey(active) : ''])
 
   // The set of identities that count as "me" for the inbox (per the scope setting).
   const topBarScope = CONCEPT_17_ENABLED && searchParams.get('scope') === 'all'
@@ -193,10 +202,10 @@ export function Notifications() {
   )
   const sentUnread = useMemo(() => mine.filter(note => keys.has(actorKey(note.from)) && notificationHasUnseen(note, new Set([actorKey(note.from)]))).length, [mine, keys])
 
-  const matchesFolder = (n: Notification): boolean => {
+  const matchesFolder = (n: Notification, targetFolder: Folder = folder): boolean => {
     const isSender = keys.has(actorKey(n.from))
     const myRecipients = (n.recipients ?? []).filter(recipient => keys.has(actorKey(recipient.ref)))
-    switch (folder) {
+    switch (targetFolder) {
       case 'inbox':
       case 'received':
         return myRecipients.length > 0
@@ -207,7 +216,7 @@ export function Notifications() {
       case 'vacancies':
         return false
       default: {
-        const s = STATUS_FOLDERS[folder]
+        const s = STATUS_FOLDERS[targetFolder]
         const asRecipient = myRecipients.some(recipient => recipient.status === s)
         const asSender = isSender && (n.recipients ?? []).some((rc) => rc.status === s)
         return asRecipient || asSender
@@ -244,7 +253,7 @@ export function Notifications() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     return mine
-      .filter(matchesFolder)
+      .filter(n => matchesFolder(n))
       .filter(matchesAdvanced)
       .filter((n) => !q || n.subject.toLowerCase().includes(q))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -252,17 +261,35 @@ export function Notifications() {
 
   const openNote = openId ? mine.find((n) => n.id === openId) ?? null : null
 
+  const folderLabel = (value: Folder) => value === 'vacancies' ? L(isRtl, 'Vacancy Log', 'سجل الوظائف') : t(FOLDERS.find(item => item.key === value)?.labelKey ?? 'inbox')
+  const folderTitle = folderLabel(folder)
+  const folderAttention = (value: Folder) => value === 'inbox' ? inboxPending : value === 'sent' ? sentUnread : 0
+  const attentionCount = folderAttention(folder)
+  const filterCount = Object.values(adv).filter(value => value.trim() !== '').length
+  const chooseFolder = (value: Folder) => { setFolder(value); setOpenId(null); setMailboxesOpen(false) }
+
   if (!active) return null
 
   return (
     <div className="classic-communications classic-notes-page">
       <header className="classic-communication-heading"><div><h1>{t('notification')}</h1><p>{inboxPending ? L(isRtl, `${inboxPending} need your attention`, `${inboxPending} تحتاج انتباهك`) : L(isRtl, 'Your requests and official correspondence', 'طلباتك ومراسلاتك الرسمية')}</p></div></header>
 
+      <MobileMailboxToolbar
+        label={folderTitle}
+        icon={FOLDER_ICONS[folder]}
+        count={folder === 'vacancies' ? undefined : attentionCount || list.length}
+        unread={attentionCount > 0}
+        description={folderTitle + (folder === 'vacancies' ? '' : L(isRtl, ': ' + list.length + ' statements' + (attentionCount ? '; ' + attentionCount + ' need attention in this mailbox' : ''), ': ' + list.length + ' إفادات' + (attentionCount ? '؛ ' + attentionCount + ' تحتاج انتباهك في هذا الصندوق' : '')))}
+        open={mailboxesOpen}
+        onOpen={() => setMailboxesOpen(true)}
+        action={{ label: L(isRtl, 'Create statement in Tools', 'إنشاء إفادة في الأدوات'), onClick: () => navigate('/tools') }}
+      />
+
       <div className="classic-notes-shell">
-        {/* Folders reflow into a grid on phones so every destination stays reachable. */}
+        {/* Desktop keeps its rail; phones use the shared mailbox sheet. */}
         <nav className="classic-note-folders" aria-label={L(isRtl, 'Statement folders', 'مجلدات الإفادات')}>
           {FOLDERS.map((f) => (
-            <button type="button" key={f.key} aria-current={folder === f.key ? 'page' : undefined} onClick={() => setFolder(f.key)} className={cx('classic-note-folder', folder === f.key && 'classic-note-folder-active')}>
+            <button type="button" key={f.key} aria-current={folder === f.key ? 'page' : undefined} onClick={() => chooseFolder(f.key)} className={cx('classic-note-folder', folder === f.key && 'classic-note-folder-active')}>
               <span>
                 {f.key === 'vacancies' ? L(isRtl, 'Vacancy Log', 'سجل الوظائف') : t(f.labelKey)}
               </span>
@@ -276,28 +303,39 @@ export function Notifications() {
         </nav>
 
         <div className="classic-notes-main">
-          {folder === 'vacancies' ? <VacancyLog /> : <>
+          {folder === 'vacancies' ? <div className="classic-note-vacancy-log"><VacancyLog /></div> : <>
           {/* Subject search + Advanced */}
           <div className="classic-mail-search-row">
-            <div className="relative flex-1">
+            <div className="relative flex-1 classic-mail-subject-search">
               <Search size={16} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t('searchNotifications')}
                 aria-label={t('searchNotifications')}
-                className="ps-9"
+                className="ps-9 pe-10"
               />
+              {query && <button type="button" className="classic-mail-clear-subject" onClick={() => setQuery('')} aria-label={L(isRtl, 'Clear statement search', 'مسح البحث في الإفادات')}><XIcon size={16} /></button>}
             </div>
             <Button
               size="sm"
               variant={advActive(adv) ? 'primary' : 'secondary'}
               onClick={() => setAdvOpen(true)}
-              className="classic-mail-filter"
+              className="classic-mail-filter classic-mail-desktop-filter"
             >
               <SlidersHorizontal size={14} /> {t('advancedSearch')}
             </Button>
+            <button type="button" className={cx('classic-mail-mobile-filter', filterCount > 0 && 'classic-mail-mobile-filter-on')} onClick={() => setAdvOpen(true)} aria-label={t('advancedSearch')} aria-haspopup="dialog" aria-expanded={advOpen}>
+              <SlidersHorizontal size={19} aria-hidden="true" />
+              {filterCount > 0 && <span aria-hidden="true">{filterCount}</span>}
+            </button>
           </div>
+          {filterCount > 0 && <div className="classic-mail-mobile-applied">
+            <span>{L(isRtl, list.length + ' statements', list.length + ' إفادات')}</span>
+            <button type="button" onClick={() => setAdv(EMPTY_ADV)} aria-label={L(isRtl, 'Clear statement filters', 'مسح فلاتر الإفادات')}>
+              {L(isRtl, filterCount + ' filters', filterCount + ' فلاتر')}<XIcon size={14} aria-hidden="true" />
+            </button>
+          </div>}
 
           {list.length === 0 ? (
             <EmptyState
@@ -322,6 +360,16 @@ export function Notifications() {
           </>}
         </div>
       </div>
+
+      <MobileMailboxSheet open={mailboxesOpen} onClose={() => setMailboxesOpen(false)}>
+        <nav aria-label={L(isRtl, 'Statement folders', 'مجلدات الإفادات')} className="classic-mail-folders">
+          {FOLDERS.map(item => {
+            const attention = folderAttention(item.key)
+            const count = item.key === 'vacancies' ? undefined : attention || mine.filter(note => matchesFolder(note, item.key)).length
+            return <MailboxFolderButton key={item.key} icon={FOLDER_ICONS[item.key]} label={folderLabel(item.key)} badge={count || undefined} unread={attention > 0} active={folder === item.key} onClick={() => chooseFolder(item.key)} />
+          })}
+        </nav>
+      </MobileMailboxSheet>
 
       <NoteThreadSheet
         note={openNote}

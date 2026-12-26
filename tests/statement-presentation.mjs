@@ -6,10 +6,18 @@ import {writeFile,mkdir} from 'node:fs/promises';
 const base=process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5187';
 const out=process.env.TEST_ARTIFACT_DIR ?? '/tmp/idgate-statement-qa';await mkdir(out,{recursive:true});
 const results=[];
+async function chooseFolder(page,name){
+ const switcher=page.getByRole('button',{name:'Choose mailbox',exact:true});
+ if(await switcher.isVisible()){
+  await switcher.click();
+  await page.getByRole('dialog',{name:'Mailboxes',exact:true}).getByRole('button',{name}).click();
+ }else await page.locator('.classic-note-folders').getByRole('button',{name}).click();
+}
 for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
  const browser=await engine.launch({headless:true});
  try {
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});
+  await page.route('**/api/**',r=>r.fulfill({json:{people:{},items:[]}}));
   await page.route('**/api/state**',r=>r.fulfill({status:404,json:{}}));
   await page.route('**/api/egypt-news**',r=>r.fulfill({json:{items:[]}}));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -45,7 +53,7 @@ for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
   await expect(page.getByRole('dialog')).toContainText('Cancelled');
   await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).first().click();
   await expect(incoming).not.toHaveClass(/classic-note-card-unread/);
-  await page.locator('.classic-note-folders').getByRole('button',{name:/^Sent/}).click();
+  await chooseFolder(page,/^Sent/);
   for(const kind of ['valuation','voting','election','notification']) {
     const title='QA '+kind[0].toUpperCase()+kind.slice(1);
     await page.locator('.classic-note-card').filter({hasText:title}).click();
@@ -127,7 +135,7 @@ for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
     const notifications=[{id:'qa-perspectives',kind:'task',from,to:[personal,virtual],subject:'QA Private Perspectives',body:'Shared envelope',createdAt:at,needsResponse:true,status:'closed',history:[],readBy:[],recipients:[personal,virtual].map((ref,i)=>({ref,status:'closed',thread:[{id:'private-'+i,at,by:from,type:'message',text:i?'For role only':'For personal only',readBy:['n:'+from.normalId]}]}))}];
     window.statementStore.setState({notifications});return 'v:'+role.id;
   });
-  await page.locator('.classic-note-folders').getByRole('button',{name:/^Inbox/}).click();
+  await chooseFolder(page,/^Inbox/);
   const privateCard=page.locator('.classic-note-card').filter({hasText:'QA Private Perspectives'});
   await privateCard.click();
   await expect(page.getByRole('dialog')).toContainText('For personal only');
@@ -140,7 +148,7 @@ for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
   await expect(page.getByRole('dialog')).not.toContainText('For personal only');
   await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).first().click();
   await expect(privateCard).not.toHaveClass(/classic-note-card-unread/);
-  await page.locator('.classic-note-folders').getByRole('button',{name:'Vacancy Log',exact:true}).click();
+  await chooseFolder(page,/^Vacancy Log/);
   await expect(page.locator('main')).toContainText('Vacancy Log');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(392);
   expect(errors).toEqual([]);

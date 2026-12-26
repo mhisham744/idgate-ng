@@ -222,6 +222,7 @@ button:focus-visible, a:focus-visible, [role='button']:focus-visible { outline: 
   .classic-search-button > span, .classic-search-button kbd, .classic-topbar-avatar { display: none; }
   .classic-search-button { width: 34px; justify-content: center; }
   .classic-activity { padding: 7px max(16px, var(--safe-left)) 8px max(16px, var(--safe-right)); }
+  .classic-activity--desktop-only { display: none; }
   .classic-activity > .glass-card > button { flex-direction: column; gap: 6px; min-height: 49px; padding: 7px 3px; }
   .classic-activity > .glass-card > button > span:last-child { font-size: 10px; line-height: 1.2; white-space: normal; overflow: visible; text-overflow: clip; }
   .classic-activity > .glass-card > button svg { width: 18px; height: 18px; }

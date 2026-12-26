@@ -39,6 +39,8 @@ The published provider process includes initiation, development, assessment and 
 
 **Decision:** UAE PASS is a future federation option for an eligible UAE customer/use case. A mock UAE PASS button, staging credentials or a locally drawn QR code must never confer live assurance or qualified-signature status.
 
+**Further viewing:** [UAE PASS YouTube channel](https://www.youtube.com/@UAE_PASS).
+
 ### Egypt and the InstaPay activation SMS
 
 The official InstaPay FAQ is unusually useful here. It says the **registration SMS must be sent from the same mobile number registered at the bank**. It also refers to the Egyptian SIM being present for use abroad, correct card number and card PIN during linking, and a bank-held IPN PIN for transaction authorization. Received OTP is also used in specified recovery/unblock flows. This is more than receiving a unique text message. [E1]

@@ -33,7 +33,11 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
           await expect(page.locator('main')).toHaveAttribute('data-route', route)
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
         }
-        await page.locator('.classic-note-folders').getByRole('button', { name: /^Sent/ }).click()
+        const mailboxSwitcher = page.getByRole('button', { name: 'Choose mailbox', exact: true })
+        if (await mailboxSwitcher.isVisible()) {
+          await mailboxSwitcher.click()
+          await page.getByRole('dialog', { name: 'Mailboxes', exact: true }).getByRole('button', { name: /^Sent/ }).click()
+        } else await page.locator('.classic-note-folders').getByRole('button', { name: /^Sent/ }).click()
         await page.locator('.classic-note-card').first().click()
         const dialog = page.getByRole('dialog').last()
         const view = dialog.getByLabel('View as')

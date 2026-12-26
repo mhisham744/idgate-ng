@@ -30,6 +30,7 @@ import { useLang } from '@/i18n'
 import { actorKey, relativeTime } from '@/lib/identity'
 import { useResolveActor } from '@/components/identity'
 import { MessageComposer, formatDateTime } from '@/components/MessageComposer'
+import { MobileMailboxToolbar, MobileMailboxSheet, MailboxFolderButton as FolderButton } from '@/components/MobileMailboxToolbar'
 import type { ComposeMode } from '@/components/MessageComposer'
 import { Badge, Avatar, Button, Field, Input, Select, EmptyState, Modal, Sheet, Toggle, cx } from '@/ui/primitives'
 import type { ActorRef, AttachmentMeta, Draft, Label, Message } from '@/types'
@@ -116,6 +117,13 @@ export function Messages() {
   const [moveThread, setMoveThread] = useState<Thread | null>(null)
   const [labelModal, setLabelModal] = useState<{ mode: 'create'; assignTo?: Thread } | { mode: 'rename'; label: Label } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [mailboxesOpen, setMailboxesOpen] = useState(false)
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+
+  useEffect(() => {
+    setMailboxesOpen(false)
+    setMobileFiltersOpen(false)
+  }, [normalId, active ? actorKey(active) : ''])
 
   // Search: simple subject search + advanced (From / To / Subject / dates / words).
   const [query, setQuery] = useState('')
@@ -344,8 +352,7 @@ export function Messages() {
     setLabelModal(null)
   }
 
-  const clearSearch = () => {
-    setQuery('')
+  const clearAdvancedSearch = () => {
     setFFrom('')
     setFTo('')
     setFSubject('')
@@ -353,6 +360,8 @@ export function Messages() {
     setFDateTo('')
     setFWords('')
   }
+  const clearSearch = () => { setQuery(''); clearAdvancedSearch() }
+  const clearFilters = () => { setUnreadOnly(false); clearAdvancedSearch() }
 
   const folderDefs: { key: Folder; label: string; icon: typeof InboxIcon; badge?: number; unread?: boolean }[] = [
     { key: 'inbox', label: t('inbox'), icon: InboxIcon, badge: inboxUnread || undefined, unread: true },
@@ -370,6 +379,86 @@ export function Messages() {
     scheduled: L('No scheduled messages. Use the clock in the composer to schedule one.', 'لا توجد رسائل مجدولة. استخدم الساعة في نافذة الكتابة للجدولة.'),
     trash: L('Trash is empty.', 'سلة المحذوفات فارغة.'),
   }
+
+  const resultCount = folder === 'drafts' ? visibleDrafts.length : visibleThreads.length
+  const activeFolder = folderDefs.find((f) => f.key === folder)
+  const ActiveFolderIcon = activeFolder?.icon ?? Tag
+  const unreadInFolder = folder === 'inbox' ? inboxUnread : folder.startsWith('label:') ? labelUnread.get(folder.slice('label:'.length)) ?? 0 : 0
+  const filterCount = [aFrom, aTo, aSub, aWords, fDateFrom, fDateTo].filter(Boolean).length + Number(unreadOnly)
+  const chooseFolder = (next: Folder) => { setFolder(next); setOpenThread(null); setMailboxesOpen(false) }
+  const mailboxNavigation = (inSheet = false) => (
+    <>
+      <nav aria-label={L('Message folders', 'مجلدات الرسائل')} className="classic-mail-folders classic-mail-folders-6">
+        {folderDefs.map((f) => (
+          <FolderButton
+            key={f.key}
+            icon={f.icon}
+            label={f.label}
+            badge={f.badge}
+            unread={f.unread}
+            active={folder === f.key}
+            onClick={() => chooseFolder(f.key)}
+          />
+        ))}
+      </nav>
+
+      <details className="classic-mail-labels" open={!inSheet && myLabels.length > 0 && myLabels.length <= 6 ? true : undefined}>
+        <summary><Tag size={14} /><span>{t('labels')}</span><small>{myLabels.length}</small><ChevronDown size={14} /></summary>
+        <div className="classic-mail-label-list">
+          <button type="button" onClick={() => setLabelModal({ mode: 'create' })} className="classic-mail-new-label" aria-label={t('newLabel')}>
+            <Plus size={14} />{t('newLabel')}
+          </button>
+          {labelTree.map(({ label, depth }) => {
+            const key: Folder = `label:${label.id}`
+            return (
+              <div key={label.id} className="classic-mail-label-row">
+                <FolderButton icon={Tag} label={label.name} depth={inSheet ? Math.min(depth, 3) : depth} active={folder === key} badge={labelUnread.get(label.id) || undefined} unread onClick={() => chooseFolder(key)} />
+                <div className="classic-mail-label-actions">
+                  <button type="button" onClick={() => setLabelModal({ mode: 'rename', label })} aria-label={inSheet ? L('Rename ' + label.name, 'إعادة تسمية ' + label.name) : L('Rename', 'إعادة تسمية')}>
+                    <Pencil size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      removeLabel(label.id)
+                      if (folder === key) setFolder('inbox')
+                    }}
+                    aria-label={inSheet ? L('Delete label ' + label.name, 'حذف التصنيف ' + label.name) : t('delete')}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </details>
+    </>
+  )
+  const advancedSearchFields = (
+    <>
+      <Field label={t('searchFrom')}>
+        <Input value={fFrom} onChange={(e) => setFFrom(e.target.value)} placeholder={L('Name or address', 'الاسم أو العنوان')} />
+      </Field>
+      <Field label={t('searchTo')}>
+        <Input value={fTo} onChange={(e) => setFTo(e.target.value)} placeholder={L('Name or address', 'الاسم أو العنوان')} />
+      </Field>
+      <Field label={t('subject')}>
+        <Input value={fSubject} onChange={(e) => setFSubject(e.target.value)} />
+      </Field>
+      <div className="classic-mail-advanced-dates">
+        <Field label={t('dateFrom')}>
+          <Input type="date" value={fDateFrom} max={fDateTo || undefined} onChange={(e) => setFDateFrom(e.target.value)} />
+        </Field>
+        <Field label={t('dateTo')}>
+          <Input type="date" value={fDateTo} min={fDateFrom || undefined} onChange={(e) => setFDateTo(e.target.value)} />
+        </Field>
+      </div>
+      <Field label={L('Has the words', 'يحتوي على الكلمات')}>
+        <Input value={fWords} onChange={(e) => setFWords(e.target.value)} />
+      </Field>
+    </>
+  )
 
   return (
     <div className="classic-communications classic-mail-page">
@@ -390,53 +479,20 @@ export function Messages() {
         </Button>
       </header>
 
+      <MobileMailboxToolbar
+        label={folderTitle}
+        icon={ActiveFolderIcon}
+        count={unreadInFolder || resultCount}
+        unread={unreadInFolder > 0}
+        description={L(folderTitle + ': ' + resultCount + (folder === 'drafts' ? ' drafts' : ' conversations') + (unreadInFolder ? '; ' + unreadInFolder + ' unread messages in this mailbox' : ''), folderTitle + ': ' + resultCount + (folder === 'drafts' ? ' مسودات' : ' محادثات') + (unreadInFolder ? '؛ ' + unreadInFolder + ' رسالة غير مقروءة في هذا الصندوق' : ''))}
+        open={mailboxesOpen}
+        onOpen={() => setMailboxesOpen(true)}
+        action={{ label: t('newMessage'), onClick: () => startCompose('new') }}
+      />
+
       <div className="classic-mail-shell">
         <aside className="classic-mail-sidebar">
-          <nav aria-label={L('Message folders', 'مجلدات الرسائل')} className="classic-mail-folders classic-mail-folders-6">
-            {folderDefs.map((f) => (
-              <FolderButton
-                key={f.key}
-                icon={f.icon}
-                label={f.label}
-                badge={f.badge}
-                unread={f.unread}
-                active={folder === f.key}
-                onClick={() => { setFolder(f.key); setOpenThread(null) }}
-              />
-            ))}
-          </nav>
-
-          <details className="classic-mail-labels" open={myLabels.length > 0 && myLabels.length <= 6 ? true : undefined}>
-            <summary><Tag size={14} /><span>{t('labels')}</span><small>{myLabels.length}</small><ChevronDown size={14} /></summary>
-            <div className="classic-mail-label-list">
-              <button type="button" onClick={() => setLabelModal({ mode: 'create' })} className="classic-mail-new-label" aria-label={t('newLabel')}>
-                <Plus size={14} />{t('newLabel')}
-              </button>
-              {labelTree.map(({ label, depth }) => {
-                const key: Folder = `label:${label.id}`
-                return (
-                  <div key={label.id} className="classic-mail-label-row">
-                    <FolderButton icon={Tag} label={label.name} depth={depth} active={folder === key} badge={labelUnread.get(label.id) || undefined} unread onClick={() => setFolder(key)} />
-                    <div className="classic-mail-label-actions">
-                      <button type="button" onClick={() => setLabelModal({ mode: 'rename', label })} aria-label={L('Rename', 'إعادة تسمية')}>
-                        <Pencil size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          removeLabel(label.id)
-                          if (folder === key) setFolder('inbox')
-                        }}
-                        aria-label={t('delete')}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </details>
+          {mailboxNavigation()}
         </aside>
 
         <div className="classic-mail-main">
@@ -447,9 +503,10 @@ export function Messages() {
 
           <div className="classic-mail-search">
             <div className="classic-mail-search-row">
-              <div className="relative flex-1">
+              <div className="relative flex-1 classic-mail-subject-search">
                 <Search size={16} className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-400" />
-                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('searchSubject')} aria-label={t('searchSubject')} className="ps-9" />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('searchSubject')} aria-label={t('searchSubject')} className="ps-9 pe-10" />
+                {query && <button type="button" className="classic-mail-clear-subject" onClick={() => setQuery('')} aria-label={L('Clear subject search', 'مسح البحث بالموضوع')}><XCircle size={16} /></button>}
               </div>
               <Button
                 size="sm"
@@ -457,14 +514,18 @@ export function Messages() {
                 onClick={() => setShowAdvanced((v) => !v)}
                 aria-expanded={showAdvanced}
                 aria-controls="classic-mail-advanced-search"
-                className="classic-mail-filter"
+                className="classic-mail-filter classic-mail-desktop-filter"
               >
                 <SlidersHorizontal size={15} /> {t('advancedSearch')}
               </Button>
+              <button type="button" className={cx('classic-mail-mobile-filter', filterCount > 0 && 'classic-mail-mobile-filter-on')} onClick={() => setMobileFiltersOpen(true)} aria-label={L('Message filters', 'فلاتر الرسائل')} aria-haspopup="dialog" aria-expanded={mobileFiltersOpen}>
+                <SlidersHorizontal size={19} aria-hidden="true" />
+                {filterCount > 0 && <span aria-hidden="true">{filterCount}</span>}
+              </button>
             </div>
 
             {/* Unread filter (Concept Note 6/17) — sits right under the search field. */}
-            <div className="classic-mail-unread-filter">
+            <div className="classic-mail-unread-filter classic-mail-desktop-unread">
               <span className={cx('classic-mail-unread-label', unreadOnly && 'classic-mail-unread-label-on')}>
                 <MailOpen size={14} /> {L('Unread only', 'غير المقروءة فقط')}
               </span>
@@ -472,27 +533,8 @@ export function Messages() {
             </div>
 
             {showAdvanced && (
-              <div id="classic-mail-advanced-search" className="classic-mail-advanced glass-card">
-                <Field label={t('searchFrom')}>
-                  <Input value={fFrom} onChange={(e) => setFFrom(e.target.value)} placeholder={L('Name or address', 'الاسم أو العنوان')} />
-                </Field>
-                <Field label={t('searchTo')}>
-                  <Input value={fTo} onChange={(e) => setFTo(e.target.value)} placeholder={L('Name or address', 'الاسم أو العنوان')} />
-                </Field>
-                <Field label={t('subject')}>
-                  <Input value={fSubject} onChange={(e) => setFSubject(e.target.value)} />
-                </Field>
-                <div className="classic-mail-advanced-dates">
-                  <Field label={t('dateFrom')}>
-                    <Input type="date" value={fDateFrom} max={fDateTo || undefined} onChange={(e) => setFDateFrom(e.target.value)} />
-                  </Field>
-                  <Field label={t('dateTo')}>
-                    <Input type="date" value={fDateTo} min={fDateFrom || undefined} onChange={(e) => setFDateTo(e.target.value)} />
-                  </Field>
-                </div>
-                <Field label={L('Has the words', 'يحتوي على الكلمات')}>
-                  <Input value={fWords} onChange={(e) => setFWords(e.target.value)} />
-                </Field>
+              <div id="classic-mail-advanced-search" className="classic-mail-advanced classic-mail-desktop-advanced glass-card">
+                {advancedSearchFields}
                 {searchActive && (
                   <button type="button" onClick={clearSearch} className="text-xs font-semibold text-gate-600 hover:underline">
                     {L('Clear search', 'مسح البحث')}
@@ -501,6 +543,13 @@ export function Messages() {
               </div>
             )}
           </div>
+
+          {filterCount > 0 && <div className="classic-mail-mobile-applied">
+            <span>{L(resultCount + (folder === 'drafts' ? ' drafts' : ' conversations'), resultCount + (folder === 'drafts' ? ' مسودات' : ' محادثات'))}</span>
+            <button type="button" onClick={clearFilters} aria-label={L('Clear message filters', 'مسح فلاتر الرسائل')}>
+              {unreadOnly && filterCount === 1 ? L('Unread only', 'غير المقروءة فقط') : L(filterCount + ' filters', filterCount + ' فلاتر')}<XCircle size={14} aria-hidden="true" />
+            </button>
+          </div>}
 
           {folder === 'drafts' ? (
             visibleDrafts.length === 0 ? (
@@ -568,6 +617,23 @@ export function Messages() {
           )}
         </div>
       </div>
+
+      <MobileMailboxSheet open={mailboxesOpen} onClose={() => setMailboxesOpen(false)}>
+        {mailboxNavigation(true)}
+      </MobileMailboxSheet>
+
+      <Sheet open={mobileFiltersOpen} onClose={() => setMobileFiltersOpen(false)} title={L('Message filters', 'فلاتر الرسائل')} className="classic-mail-filters-dialog" footer={
+        <div className="classic-mail-filter-footer">
+          <Button variant="subtle" onClick={clearFilters} disabled={!filterCount}>{L('Clear filters', 'مسح الفلاتر')}</Button>
+          <Button onClick={() => setMobileFiltersOpen(false)}>{L('Show results', 'عرض النتائج')}<span className="classic-mail-filter-result-count">{resultCount}</span></Button>
+        </div>
+      }>
+        <div className="classic-mail-unread-filter">
+          <span className={cx('classic-mail-unread-label', unreadOnly && 'classic-mail-unread-label-on')}><MailOpen size={16} />{L('Unread only', 'غير المقروءة فقط')}</span>
+          <Toggle checked={unreadOnly} onChange={setUnreadOnly} label={L('Show unread messages only', 'عرض الرسائل غير المقروءة فقط')} />
+        </div>
+        <div className="classic-mail-advanced">{advancedSearchFields}</div>
+      </Sheet>
 
       {toast && <div className="classic-mail-toast" role="status">{toast}</div>}
 
@@ -667,39 +733,6 @@ export function Messages() {
         />
       )}
     </div>
-  )
-}
-
-// ── Folder button ───────────────────────────────────────────────────────────────
-function FolderButton({
-  icon: Icon,
-  label,
-  badge,
-  unread = false,
-  active,
-  depth = 0,
-  onClick,
-}: {
-  icon: typeof InboxIcon
-  label: string
-  badge?: number
-  unread?: boolean
-  active?: boolean
-  depth?: number
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-current={active ? 'page' : undefined}
-      style={depth ? { paddingInlineStart: 12 + depth * 14 } : undefined}
-      className={cx('classic-mail-folder', active && 'classic-mail-folder-active')}
-    >
-      <Icon size={16} className="shrink-0" />
-      <span className="classic-mail-folder-name" title={label}>{label}</span>
-      {badge != null && <span className={cx('classic-mail-folder-count', unread && 'classic-mail-folder-count-unread')}>{badge}</span>}
-    </button>
   )
 }
 

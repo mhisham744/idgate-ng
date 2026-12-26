@@ -207,7 +207,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button type="button" className="classic-icon-button" aria-label={L('Open statements', 'فتح الإفادات')} onClick={() => navigate(CONCEPT_17_ENABLED ? '/notifications?scope=all' : '/notifications')}><Bell size={19} />{topPendingNotes > 0 && <span className="classic-unread-badge">{topPendingNotes > 99 ? '99+' : topPendingNotes}</span>}</button>
           </div>
         </header>
-        <div className="classic-activity"><StatusBar /></div>
+        {/* Keep the cross-account activity summary on Home in the mobile shell. */}
+        <div className={cx('classic-activity', location.pathname !== '/home' && 'classic-activity--desktop-only')}>
+          <StatusBar key={location.pathname} />
+        </div>
         <main id="main-content" ref={main} tabIndex={-1} data-route={location.pathname} className="classic-scroll thin-scroll">
           <div className={cx('classic-page', wide && 'classic-page--wide')}><SyncNotice />{children}</div>
         </main>

@@ -15,6 +15,15 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.14.0 — Mobile mailboxes and personal Home actions
+
+- Messages and Statements share a compact mobile mailbox switcher. Folder choices open in a sheet; duplicate page headings and permanent folder grids no longer push correspondence below the fold.
+- Message labels and advanced/unread filters remain available on demand. Search, counts, compose actions and the desktop layouts retain their functionality.
+- Mobile Pending, Duties, Calendar and Status appear only on Home. Their cross-account aggregation is unchanged; desktop retains the activity bar across the workspace.
+- Home places Follow people beside the network heading and uses each person's saved Quick Access order and permissions. Empty selections render nothing, and larger selections open a complete shortcut list.
+- Added the UAE PASS YouTube channel to the published identity research and its downloadable source.
+- Preserved the v1.13.1 source and immutable deployment for rollback. This release changes presentation only; no business-data or identity migration.
+
 ## v1.13.1 — Published identity research and testing guide
 
 - Published the complete identity research, primary sources, phone-testing instructions and release verification evidence at /identity-report/.

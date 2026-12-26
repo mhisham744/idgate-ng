@@ -170,18 +170,34 @@
 [dir='rtl'] .cw-home-heading h1 { letter-spacing: 0; }
 .cw-embedded-removed { color: var(--muted); font-size: 12px; font-style: italic; }
 
-/* Home shortcuts — hidden while the sidebar is visible; a compact strip when it is hidden. */
+/* Home actions follow the saved Quick Access selection, with no empty placeholder. */
 .cw-shortcuts { display: none; }
+.cw-network-title { display: flex; align-items: baseline; gap: 16px; min-width: 0; }
+.cw-home-network-heading { min-height: 44px; }
+.cw-home-network-heading .cw-follow-search { border-color: transparent; background: transparent; }
+.cw-home-network-heading .cw-follow-search:hover { background: rgb(var(--c-gate-50)); border-color: rgb(var(--c-gate-200)); }
+.cw-follow-search:focus-visible, .cw-shortcut:focus-visible { outline: 2px solid rgb(var(--c-gate-500)); outline-offset: 3px; }
+.cw-shortcut { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; color: rgb(var(--c-gate-700)); background: var(--surface); text-align: start; }
+.cw-shortcut > svg { flex-shrink: 0; }
+.cw-shortcut > span { flex: 1; min-width: 0; color: var(--ink); font-size: 12px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.cw-shortcut:not(:disabled):hover { background: rgb(var(--c-gate-50)); border-color: rgb(var(--c-gate-200)); }
+.cw-shortcut-count { display: grid; place-items: center; flex-shrink: 0; min-width: 20px; height: 20px; padding-inline: 4px; border-radius: 7px; color: #fff; background: #c52f49; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cw-shortcut-unavailable { opacity: .55; cursor: not-allowed; }
+.cw-shortcut-more { background: rgb(var(--c-gate-50)); border-style: dashed; }
+.cw-shortcut-more > span { color: rgb(var(--c-gate-700)); }
+.cw-shortcut-more small { font-size: inherit; font-weight: 500; }
+.cw-shortcut-sheet-list { display: grid; gap: 8px; }
+.cw-shortcut-sheet-list > .cw-shortcut { min-height: 48px; }
+.cw-shortcut-sheet-list > .cw-shortcut > span { font-size: 13px; }
 @media (max-width: 1000px), (max-height: 500px) and (pointer: coarse) {
-  .cw-shortcuts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 20px; }
-  .cw-shortcuts > a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-width: 0; min-height: 76px; padding: 10px 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; text-align: center; transition: background .15s, border-color .15s; }
-  .cw-shortcuts > a:hover, .cw-shortcuts > a:focus-visible { background: rgb(var(--c-gate-50)); border-color: rgb(var(--c-gate-200)); }
-  .cw-shortcut-icon { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: rgb(var(--c-gate-50)); color: rgb(var(--c-gate-700)); }
-  .cw-shortcut-icon > b { position: absolute; top: -6px; inset-inline-end: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #c52f49; color: #fff; font-size: 10px; font-weight: 700; line-height: 18px; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--surface); }
-  .cw-shortcuts strong { color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1.3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cw-home-heading { display: none; }
+  .cw-home { padding-top: 12px; }
+  .cw-shortcuts { display: block; margin-bottom: 12px; }
+  .cw-shortcut-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .cw-home-network-heading { margin-bottom: 8px; }
+  .cw-network-title { display: block; }
+  .cw-network-title .cw-section-caption { display: none; }
 }
-@media (max-width: 380px) {
-  .cw-shortcuts { gap: 6px; }
-  .cw-shortcuts > a { padding-inline: 2px; }
-  .cw-shortcuts strong { font-size: 10px; letter-spacing: -.01em; }
+@media (max-width: 359px) {
+  .cw-shortcut { gap: 7px; padding-inline: 9px; }
 }

@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { MessageCircle, Send, ImagePlus, X, ChevronDown, WalletCards, Building2, Users, Briefcase, UserSearch, UserPlus, UserCheck, Search } from 'lucide-react'
+import { MessageCircle, Send, ImagePlus, X, ChevronDown, LockKeyhole, UserSearch, UserPlus, UserCheck, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useStore } from '@/store'
 import { useLang } from '@/i18n'
@@ -11,6 +11,10 @@ import { useMyInbox, useFeed } from '@/lib/userScope'
 import { CONCEPT_18_ENABLED } from '@/lib/concept18'
 import { PostCard } from '@/components/PostCard'
 import { BusinessNewsFeed } from '@/components/BusinessNewsFeed'
+import { QUICK_ACCESS_ITEMS } from '@/data/quickAccess'
+import type { QuickAccessItem } from '@/data/quickAccess'
+import { quickAccessAvailable } from '@/lib/quickAccess'
+import { actorKey } from '@/lib/identity'
 
 import { cx, Button, Card, Textarea, EmptyState, Sheet, Input } from '@/ui/primitives'
 
@@ -64,30 +68,18 @@ export function Home() {
           <h1>{t('home')}</h1>
           <p className="cw-home-sub">{dateLabel}{person ? ' · ' + L('Welcome back, ', 'مرحبًا بعودتك، ') + (person.firstName || person.fullName.split(' ')[0]) : ''}</p>
         </div>
-        <div className="cw-home-tools">
-        <button type="button" className="cw-follow-search" onClick={() => setFollowOpen(true)} aria-label={L('Find people to follow', 'ابحث عن أشخاص لمتابعتهم')} title={L('Find people to follow', 'ابحث عن أشخاص لمتابعتهم')}>
-          <UserSearch size={19} />
-        </button>
-        </div>
       </header>
 
       {/* Shortcuts — only when the sidebar is hidden (tablet / phone); desktop uses the sidebar. */}
-      <nav className="cw-shortcuts" aria-label={L('Quick access', 'وصول سريع')}>
-        {[
-          { to: '/tools/wallet', icon: WalletCards, label: L('Wallet', 'المحفظة'), badge: 0 },
-          { to: '/settings/entities', icon: Building2, label: L('Organizations', 'المؤسسات'), badge: 0 },
-          { to: '/directory', icon: Users, label: L('Directory', 'الدليل'), badge: approvalCount },
-          { to: '/tools/vacancies/find', icon: Briefcase, label: L('Jobs', 'الفرص'), name: L('Opportunities', 'الفرص'), badge: 0 },
-        ].map(({ to, icon: Icon, label, name, badge }: { to: string; icon: typeof Users; label: string; name?: string; badge: number }) => (
-          <Link key={to} to={to} title={name ?? label} aria-label={badge ? `${name ?? label}, ${badge} ${L('connection requests', 'طلبات تواصل')}` : name ?? label}>
-            <span className="cw-shortcut-icon"><Icon size={20} />{badge > 0 && <b>{badge > 99 ? '99+' : badge}</b>}</span>
-            <strong>{label}</strong>
-          </Link>
-        ))}
-      </nav>
+      <HomeQuickAccess directoryBadge={approvalCount} />
 
       <section className="cw-home-feed">
-      <div className="cw-section-heading"><h2>{L('Your network', 'شبكتك')}</h2><span className="cw-section-caption">{L('Updates from the people you work with', 'تحديثات من الأشخاص الذين تتعامل معهم')}</span></div>
+      <div className="cw-section-heading cw-home-network-heading">
+        <div className="cw-network-title"><h2>{L('Your network', 'شبكتك')}</h2><span className="cw-section-caption">{L('Updates from the people you work with', 'تحديثات من الأشخاص الذين تتعامل معهم')}</span></div>
+        <button type="button" className="cw-follow-search" onClick={() => setFollowOpen(true)} aria-label={L('Find people to follow', 'ابحث عن أشخاص لمتابعتهم')} title={L('Find people to follow', 'ابحث عن أشخاص لمتابعتهم')}>
+          <UserSearch size={19} />
+        </button>
+      </div>
 
       {/* Composer */}
       <Card className="post-card cw-feed-compose p-4 sm:p-5">
@@ -175,6 +167,51 @@ export function Home() {
       <FollowSearchSheet open={followOpen} onClose={() => setFollowOpen(false)} />
     </div>
   )
+}
+
+const HOME_SHORTCUTS_BY_ID = new Map(QUICK_ACCESS_ITEMS.map(item => [item.id, item]))
+
+/** One compact preview of the person's saved choices; never seed or mutate preferences here. */
+function HomeQuickAccess({ directoryBadge }: { directoryBadge: number }) {
+  const { isRtl } = useLang()
+  const L = (en: string, ar: string) => isRtl ? ar : en
+  const ids = useStore(state => state.selectedQuickAccess())
+  const availableIds = useStore(state => QUICK_ACCESS_ITEMS.filter(item => quickAccessAvailable(item, state)).map(item => item.id).join('|'))
+  const normalId = useStore(state => state.normalId)
+  const activeIdentity = useStore(state => state.active ? actorKey(state.active) : '')
+  const [open, setOpen] = useState(false)
+  useEffect(() => { setOpen(false) }, [normalId, activeIdentity])
+  useEffect(() => { if (!ids.length) setOpen(false) }, [ids.length])
+
+  const available = new Set(availableIds.split('|'))
+  const selected = ids.flatMap(id => { const item = HOME_SHORTCUTS_BY_ID.get(id); return item ? [item] : [] })
+  if (!selected.length) return null
+
+  const hasMore = selected.length > 4
+  const preview = hasMore ? selected.slice(0, 3) : selected
+  const renderShortcut = (item: QuickAccessItem) => {
+    const label = L(item.en, item.ar)
+    const badge = item.id === 'directory' ? directoryBadge : 0
+    const unavailable = L('Not available in this workspace', 'غير متاح في مساحة العمل الحالية')
+    const content = <><item.icon size={17} strokeWidth={1.8} /><span>{label}</span>{badge > 0 && <b className="cw-shortcut-count">{badge > 99 ? '99+' : badge}</b>}</>
+    return available.has(item.id)
+      ? <Link key={item.id} to={item.to} className="cw-shortcut" data-shortcut-id={item.id} onClick={() => setOpen(false)} aria-label={badge ? label + ', ' + badge + ' ' + L('connection requests', 'طلبات تواصل') : label}>{content}</Link>
+      : <button key={item.id} type="button" className="cw-shortcut cw-shortcut-unavailable" data-shortcut-id={item.id} disabled title={unavailable} aria-label={label + ' — ' + unavailable}>{content}<LockKeyhole size={12} /></button>
+  }
+
+  return <section className="cw-shortcuts" data-testid="home-quick-access">
+    <nav className="cw-shortcut-grid" aria-label={L('Quick access', 'الوصول السريع')}>
+      {preview.map(renderShortcut)}
+      {hasMore && <button type="button" className="cw-shortcut cw-shortcut-more" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
+        <span>{L('All shortcuts', 'كل الاختصارات')} <small>({selected.length})</small></span><ChevronDown size={16} />
+      </button>}
+    </nav>
+    <Sheet open={open} onClose={() => setOpen(false)} title={L('Your shortcuts', 'اختصاراتك')} className="cw-shortcuts-sheet">
+      <nav className="cw-shortcut-sheet-list" aria-label={L('All saved shortcuts', 'كل الاختصارات المحفوظة')}>
+        {selected.map(renderShortcut)}
+      </nav>
+    </Sheet>
+  </section>
 }
 
 /** Concept Note 5/17 — search personal accounts (Follow Me on) by search name and follow them. */
