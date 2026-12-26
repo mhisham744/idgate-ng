@@ -25,6 +25,16 @@ Coverage includes preference persistence, settings navigation, both news scopes,
 
 One early WebKit run overlapped the CSS import being added and was interrupted by development-server reload. The first complete run passed 24 of 26 cases; the two failures were caused by the test attempting to enable news after switching to an account without settings permission. Enabling news before that switch corrected the fixture. Both permission cases and the eight layout cases passed in the final run. No application defects were found. The build retains the existing large-chunk advisory. These checks use browser emulation, not physical devices.
 
+## Published release
+
+- Public app: https://idgate-ng.vercel.app/
+- Immutable deployment: https://idgate-k8nlhqd3q-mhisham744s-projects.vercel.app
+- Deployment ID: `dpl_GHAW69DLZP5J8tF9vLzzAnVjzfdb`
+- Source: `5254507`, release tag `v1.15.0`, branch `feature/home-feed-editorial`
+- Build ID: `1798318476081`
+
+The hosted build passed the same isolated Home browser checks in Chromium and WebKit before promotion: welcome rendering, follow search, composing a first post, welcome replacement and expansion of the unified news digest. Evidence: `/tmp/idgate-home-feed-hosted/results.json`. A separate read-only call to the live news endpoint returned HTTP 200 with five headlines; the research page returned HTTP 200 and retained the UAE PASS channel link. Evidence: `/tmp/idgate-home-feed-hosted-verification.json`. The tested deployment was promoted without rebuilding and the public domain returned the same version and build ID (`/tmp/idgate-home-feed-public-verification.json`).
+
 ## Revert
 
 The source checkpoint is `pre-home-feed-v1.14.0`. Create a branch from this tag to recover the previous source without overwriting later work.
