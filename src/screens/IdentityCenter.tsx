@@ -1382,6 +1382,10 @@ export function IdentityCenter() {
         </div>
         <footer className="ia-footer">
           <span>{L('IDGate · Identity, with accountability.', 'IDGate · هوية بمسؤولية.')}</span>
+          <a href="/identity-report/">
+            {L('Research & testing guide', 'البحث ودليل الاختبار')}
+            <ArrowRight size={13} />
+          </a>
           <a href="#/">
             {L('Return to Classic', 'العودة إلى Classic')}
             <ArrowRight size={13} />

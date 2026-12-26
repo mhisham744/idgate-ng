@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "version": "1.13.0",
+    "applicationSource": "0a2cb49",
+    "publishedBuild": "1798315248050"
+  },
+  "recordType": "Historical automated test outcomes",
+  "method": "Isolated server/provider tests; controlled provider responses and virtual WebAuthn authenticators. No real SMS or biometric capture.",
+  "counts": {
+    "tests": 26,
+    "passed": 26,
+    "failed": 0
+  },
+  "checks": [
+    {
+      "name": "missing credentials and unreviewed workflow fail closed without fetch",
+      "passed": true,
+      "durationMs": 1033.322709
+    },
+    {
+      "name": "SMS requires consent, recent passkey and supported E.164; no phone plaintext retained",
+      "passed": true,
+      "durationMs": 790.643458
+    },
+    {
+      "name": "concurrent send and consumed SMS cannot be replayed",
+      "passed": true,
+      "durationMs": 694.033291
+    },
+    {
+      "name": "five wrong SMS attempts, expiration and provider reference mismatch never verify",
+      "passed": true,
+      "durationMs": 1292.245791
+    },
+    {
+      "name": "SMS quotas stop provider requests before spend",
+      "passed": true,
+      "durationMs": 701.592625
+    },
+    {
+      "name": "proofing needs verified phone and explicit consent; browser cannot submit an approval",
+      "passed": true,
+      "durationMs": 666.603708
+    },
+    {
+      "name": "unsigned or tampered proof responses and unexpected redirect hosts are rejected",
+      "passed": true,
+      "durationMs": 2104.159625
+    },
+    {
+      "name": "only signed live configured proof can verify, expires, and recovery invalidates it",
+      "passed": true,
+      "durationMs": 643.077833
+    },
+    {
+      "name": "forget removes only own IDGate references and does not promise provider erasure",
+      "passed": true,
+      "durationMs": 676.920625
+    },
+    {
+      "name": "refreshing a decision never extends its review deadline",
+      "passed": true,
+      "durationMs": 687.386959
+    },
+    {
+      "name": "test-origin sessions never upgrade when deployment changes to live",
+      "passed": true,
+      "durationMs": 920.948334
+    },
+    {
+      "name": "revoked sessions cannot erase evidence; generation changes hide stale proof",
+      "passed": true,
+      "durationMs": 687.19575
+    },
+    {
+      "name": "revocation during an approved provider response cannot commit verified evidence",
+      "passed": true,
+      "durationMs": 611.8015
+    },
+    {
+      "name": "feature rollback, origin configuration, method and exact-origin checks fail closed before database",
+      "passed": true,
+      "durationMs": 1.34525
+    },
+    {
+      "name": "demo headers and client flags cannot establish a session or evidence",
+      "passed": true,
+      "durationMs": 1160.230583
+    },
+    {
+      "name": "authenticated mutations require CSRF and recent passkey verification; session tokens stay hashed",
+      "passed": true,
+      "durationMs": 721.769583
+    },
+    {
+      "name": "server ceremonies are cookie-bound, expire, and consume once under concurrency",
+      "passed": true,
+      "durationMs": 653.900542
+    },
+    {
+      "name": "idle/absolute expiration and authenticator removal invalidate sessions",
+      "passed": true,
+      "durationMs": 686.409833
+    },
+    {
+      "name": "passkey ownership, last-key protection and concurrent deletion preserve one credential",
+      "passed": true,
+      "durationMs": 746.9895
+    },
+    {
+      "name": "revoked or old-generation sessions cannot mint recovery codes or mutate credentials",
+      "passed": true,
+      "durationMs": 644.574541
+    },
+    {
+      "name": "recovery codes are hashed, single-use, replaceable, and bound to a cancellable generation",
+      "passed": true,
+      "durationMs": 729.258333
+    },
+    {
+      "name": "completed recovery waits 24h then atomically revokes old keys, sessions, codes and assurance",
+      "passed": true,
+      "durationMs": 670.157375
+    },
+    {
+      "name": "recovery API cannot access proof, audits or recovery tokens before waiting period",
+      "passed": true,
+      "durationMs": 741.848916
+    },
+    {
+      "name": "durable limits cap concurrent abuse and malformed proof never creates an identity",
+      "passed": true,
+      "durationMs": 653.515459
+    },
+    {
+      "name": "real WebAuthn enrollment, discoverable login, step-up and replay defense against virtual authenticators",
+      "passed": true,
+      "durationMs": 1522.767333
+    },
+    {
+      "name": "bounded expiry cleanup preserves active security records and the audit trail",
+      "passed": true,
+      "durationMs": 946.198958
+    }
+  ]
+}

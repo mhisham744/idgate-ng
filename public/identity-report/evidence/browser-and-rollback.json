@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "version": "1.13.0",
+    "applicationSource": "0a2cb49",
+    "publishedBuild": "1798315248050"
+  },
+  "recordType": "Historical automated test outcomes",
+  "methods": {
+    "compiledUI": "Real compiled UI and identity API with Chromium virtual WebAuthn authenticators; no identity API interception.",
+    "hostedBusiness": "Business APIs intercepted to prevent live fixture writes.",
+    "rollback": "Isolated database and compiled feature-off build.",
+    "publicHost": "Anonymous read-only pilot checks and expected rejection checks."
+  },
+  "pglite": {
+    "passed": 12,
+    "apiRequests": 26,
+    "browserErrorCount": 0,
+    "checks": [
+      {
+        "name": "320px signed-out identity screen",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "UI enrollment creates a real passkey subject without promoting phone or legal identity",
+        "passed": true
+      },
+      {
+        "name": "320px authenticated verification",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "320px security controls",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "320px recovery codes fit without scrolling",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "Eight recovery codes generated, downloaded, hidden; no secrets in screenshots or output",
+        "passed": true
+      },
+      {
+        "name": "A second authenticator can enroll; prior key removed with confirmation; last key retained",
+        "passed": true
+      },
+      {
+        "name": "Expired step-up blocks sensitive action, real passkey confirmation restores it",
+        "passed": true
+      },
+      {
+        "name": "Sign out and discoverable login complete through the real UI/API",
+        "passed": true
+      },
+      {
+        "name": "320px activity",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "Sign out everywhere revokes the current server session",
+        "passed": true
+      },
+      {
+        "name": "320px Arabic layout",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      }
+    ],
+    "testedBuild": {
+      "version": "1.13.0",
+      "buildId": "1798314833747"
+    }
+  },
+  "temporaryNeon": {
+    "passed": 13,
+    "apiRequests": 28,
+    "browserErrorCount": 0,
+    "checks": [
+      {
+        "name": "320px signed-out identity screen",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "UI enrollment creates a real passkey subject without promoting phone or legal identity",
+        "passed": true
+      },
+      {
+        "name": "320px authenticated verification",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "320px security controls",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "320px recovery codes fit without scrolling",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "Eight recovery codes generated, downloaded, hidden; no secrets in screenshots or output",
+        "passed": true
+      },
+      {
+        "name": "A second authenticator can enroll; prior key removed with confirmation; last key retained",
+        "passed": true
+      },
+      {
+        "name": "Expired step-up blocks sensitive action, real passkey confirmation restores it",
+        "passed": true
+      },
+      {
+        "name": "Sign out and discoverable login complete through the real UI/API",
+        "passed": true
+      },
+      {
+        "name": "320px activity",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "Sign out everywhere revokes the current server session",
+        "passed": true
+      },
+      {
+        "name": "320px Arabic layout",
+        "passed": true,
+        "geometry": {
+          "viewport": 320,
+          "page": 320,
+          "body": 320
+        }
+      },
+      {
+        "name": "All pre-existing non-identity QA tables remain byte-fingerprint identical",
+        "passed": true
+      }
+    ],
+    "testedBuild": {
+      "version": "1.13.0",
+      "buildId": "1798314833747"
+    }
+  },
+  "rollback": [
+    {
+      "check": "Disabled server rejects reads/writes before database access; all pilot rows retained",
+      "passed": true
+    },
+    {
+      "check": "Compiled rollback preserves Classic records and never accesses pilot data",
+      "passed": true,
+      "engine": "chromium",
+      "viewportWidth": 1440
+    },
+    {
+      "check": "Compiled rollback preserves Classic records and never accesses pilot data",
+      "passed": true,
+      "engine": "chromium",
+      "viewportWidth": 320
+    },
+    {
+      "check": "Compiled rollback preserves Classic records and never accesses pilot data",
+      "passed": true,
+      "engine": "webkit",
+      "viewportWidth": 1440
+    },
+    {
+      "check": "Compiled rollback preserves Classic records and never accesses pilot data",
+      "passed": true,
+      "engine": "webkit",
+      "viewportWidth": 320
+    },
+    {
+      "check": "Re-enabling recovers same subject, passkey, recovery codes and prior evidence",
+      "passed": true
+    }
+  ],
+  "staged": {
+    "pilot": [
+      {
+        "engine": "chromium",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "viewportWidth": 320,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 320,
+        "passed": true
+      }
+    ],
+    "classic": [
+      {
+        "engine": "chromium",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "viewportWidth": 320,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 320,
+        "passed": true
+      }
+    ],
+    "requirement19": [
+      {
+        "engine": "chromium",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "viewportWidth": 320,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 320,
+        "passed": true
+      }
+    ]
+  },
+  "publicHost": {
+    "journeys": [
+      {
+        "engine": "chromium",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "viewportWidth": 320,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 1440,
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "viewportWidth": 320,
+        "passed": true
+      }
+    ],
+    "apiChecks": [
+      "Capabilities report passkeys available and providers unavailable",
+      "Foreign-origin rejection",
+      "Classic demo-header impersonation rejection"
+    ]
+  },
+  "limitations": [
+    "Viewport emulation is not physical-device certification.",
+    "No real documents, selfies or SMS were processed.",
+    "Counts overlap by scenario and are not combined into a total."
+  ]
+}

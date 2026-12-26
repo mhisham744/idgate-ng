@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "version": "1.13.0",
+    "applicationSource": "0a2cb49",
+    "publishedBuild": "1798315248050"
+  },
+  "recordType": "Historical release verification summary",
+  "isLiveDashboard": false,
+  "productionCapabilities": {
+    "passkeys": "available",
+    "sms": "not_connected",
+    "documentAndSelfie": "not_connected",
+    "organizationAuthority": "not_connected"
+  },
+  "results": {
+    "securityProvider": {
+      "tests": 26,
+      "passed": 26,
+      "failed": 0
+    },
+    "existingServerHelpersMerge": {
+      "tests": 83,
+      "passed": 83,
+      "failed": 0
+    },
+    "fullBrowserRegression": {
+      "cases": 414,
+      "passed": 413,
+      "failedBeforeAssertions": 1,
+      "failure": "WebKit Africa/Cairo module import failed following a Vite HTTP 504 Outdated Optimize Dep response.",
+      "resolution": "Both time zones in both browser engines rerun three times; 12 passed without calendar code or assertion changes."
+    },
+    "focusedCalendarRerun": {
+      "checks": 12,
+      "passed": 12
+    },
+    "additionalManualProviderReviewUI": {
+      "cases": 2,
+      "passed": 2,
+      "provenance": "Recorded separately in release verification notes."
+    },
+    "distinctBrowserCasesExercised": 416,
+    "compiledUIAgainstPGlite": {
+      "checks": 12,
+      "passed": 12
+    },
+    "compiledUIAgainstTemporaryNeon": {
+      "checks": 13,
+      "passed": 13
+    },
+    "rollback": {
+      "checks": 6,
+      "passed": 6
+    },
+    "stagedHosted": {
+      "journeys": 12,
+      "passed": 12
+    },
+    "publicHost": {
+      "journeys": 4,
+      "passed": 4
+    },
+    "typecheck": {
+      "application": "passed",
+      "server": "passed"
+    },
+    "build": {
+      "enabled": "passed",
+      "disabled": "passed",
+      "largeBundleAdvisory": "retained"
+    },
+    "dependencyAudit": {
+      "productionKnownVulnerabilities": 0,
+      "developmentTransitiveAdvisories": "remain",
+      "scope": "Point-in-time audit of the pilot baseline."
+    },
+    "runtimeErrorObservation": {
+      "windowMinutes": 15,
+      "matchingErrors": 0,
+      "excludedIntervals": 0,
+      "additionalPages": false,
+      "continuousMonitoring": false
+    }
+  },
+  "dataPreservation": {
+    "temporaryNeonNonIdentityTables": "Unchanged fingerprints; temporary branch deleted.",
+    "productionWorkspace": "Every pre-release record unchanged; eight newer personal records preserved.",
+    "rollback": "Feature-off preserved Classic and identity records; re-enable restored retained pilot records."
+  },
+  "artifacts": [
+    {
+      "title": "Security-check outcomes",
+      "href": "./evidence/security-checks.json"
+    },
+    {
+      "title": "Browser, database and rollback outcomes",
+      "href": "./evidence/browser-and-rollback.json"
+    }
+  ],
+  "limitations": [
+    "Security/provider tests use controlled provider responses.",
+    "WebAuthn end-to-end tests use virtual authenticators.",
+    "No physical iPhone/Android certification or biometric accuracy validation.",
+    "No government federation, real SMS, document upload or selfie capture was completed.",
+    "Classic remains a shared demonstration workspace; organization authority is not verified.",
+    "This is development verification, not an independent penetration test or certification.",
+    "Raw private logs, security secrets and workspace snapshots are not published.",
+    "Overlapping checks and reruns are not combined into an inflated pass count."
+  ]
+}

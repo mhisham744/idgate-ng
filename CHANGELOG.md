@@ -15,6 +15,13 @@ The in-app version is shown in Settings; the per-build `version.json` also carri
 
 ---
 
+## v1.13.1 — Published identity research and testing guide
+
+- Published the complete identity research, primary sources, phone-testing instructions and release verification evidence at /identity-report/.
+- Added mobile reading navigation, printable layout and downloadable research/evidence. The public page has no dependency on shared workspace data or identity sessions.
+- Linked the report from the identity pilot. Evidence describes the v1.13.0 baseline and preserves its limitations and resolved development-cache failure.
+- Kept the v1.13.0 production deployment available for rollback. No identity or business-data migration.
+
 ## v1.13.0 — Identity assurance pilot
 
 - Added a separate, reversible Identity Assurance experience with real WebAuthn passkeys, server sessions, fresh authentication for sensitive changes, credential management, revocation, one-time recovery codes and a restricted recovery waiting period.

@@ -33,3 +33,10 @@ android/local.properties
 .idea/
 .env*
 .neon
+
+# Generated from reviewed Markdown by npm run report:build.
+public/identity-report/index.html
+public/identity-report/identity-research.md
+public/identity-report/testing-instructions.md
+public/identity-report/test-evidence.md
+public/identity-report/publication.json
