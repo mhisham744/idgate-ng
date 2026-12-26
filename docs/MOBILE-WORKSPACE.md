@@ -34,6 +34,17 @@ These are automated browser checks, not physical-device certification. Screensho
 
 The research page and its downloadable Markdown also include the requested [UAE PASS YouTube channel](https://www.youtube.com/@UAE_PASS) under Further viewing.
 
+### Published release
+
+- Public app: https://idgate-ng.vercel.app/
+- Public research: https://idgate-ng.vercel.app/identity-report/
+- Immutable deployment: https://idgate-hy3tzsise-mhisham744s-projects.vercel.app
+- Deployment ID: `dpl_4bkbnTHoaxfUU6xKgQik1kfAPRYM`
+- Source: `911ff5d`, release tag `v1.14.0`, branch `feature/mobile-workspace-refresh`
+- Build ID: `1798317471258`
+
+The staged hosted build passed all four Chromium/WebKit and 1440px/320px combinations, each checking six primary routes and downloading/reading an Excel workbook. Evidence: `/tmp/idgate-mobile-hosted-smoke/results.json`. API calls were intercepted. It was then promoted without rebuilding. The public domain returned the same version/build ID; both the research webpage and Markdown download returned HTTP 200 with the requested channel link. Evidence: `/tmp/idgate-mobile-public-verification.json`.
+
 ## Revert
 
 The source checkpoint is pre-mobile-workspace-v1.13.1. Create a branch from that tag to work on the previous version without resetting newer edits.
